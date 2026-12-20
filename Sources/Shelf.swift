@@ -34,6 +34,7 @@ struct Home: View {
     @State private var error: String?
     @State private var selected: Movie?
     @State private var settings = false
+    @AppStorage("setup.dismissed") private var dismissedSetup = false
     #if CAPTURE
     @StateObject private var addons = AddonStore(file:URL(fileURLWithPath:".build/preview-addons.json"))
     #else
@@ -157,7 +158,7 @@ struct Home: View {
                 Label("Add-ons",systemImage:"puzzlepiece.extension").font(.system(size:13,weight:.medium))
                     .padding(.horizontal,10).frame(height:36).contentShape(Rectangle())
             }
-                .buttonStyle(.plain).help("Manage stream add-ons").keyboardShortcut(",",modifiers:.command)
+                .buttonStyle(.plain).help("Manage add-ons and subtitles").keyboardShortcut(",",modifiers:.command)
         }.padding(.horizontal,30).padding(.top,6).padding(.bottom,18)
     }
     func shelf(_ title: String, _ items: [Movie]) -> some View {
@@ -208,12 +209,34 @@ struct Home: View {
             }
         }
     }
+    private var welcome: some View {
+        HStack(spacing:16) {
+            Image(systemName:"play.square.stack.fill").font(.system(size:26)).foregroundStyle(amber)
+            VStack(alignment:.leading,spacing:4) {
+                Text("Welcome to Shelf").font(.headline)
+                Text("Browse and save titles now. To watch, connect a stream add-on you trust.")
+                    .foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+            }
+            Spacer(minLength:0)
+            Button("Connect add-on") { settings = true }.buttonStyle(Pill(primary:true))
+            Button { dismissedSetup = true } label: {
+                Image(systemName:"xmark").padding(6).foregroundStyle(muted)
+            }.buttonStyle(.plain).help("Dismiss welcome").accessibilityLabel("Dismiss welcome")
+        }.padding(16).background(LinearGradient(colors:[amber.opacity(0.12),.white.opacity(0.04)],
+            startPoint:.leading,endPoint:.trailing),in:RoundedRectangle(cornerRadius:14))
+    }
+
     var body: some View {
         VStack(spacing:0) {
             header
             discoveries
             ScrollView {
-                VStack(alignment:.leading,spacing:26) { page }.padding(.horizontal,30).padding(.bottom,30)
+                VStack(alignment:.leading,spacing:22) {
+                    if !dismissedSetup && addons.items.isEmpty && !addons.readError && !saved && search.isEmpty {
+                        welcome
+                    }
+                    page
+                }.padding(.horizontal,30).padding(.bottom,30)
             }.id("\(saved)-\(kind)-\(search)-\(shuffle)")
         }.frame(minWidth:825,minHeight:620).background(ink.ignoresSafeArea())
         .disabled(playback.session != nil)

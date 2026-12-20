@@ -88,6 +88,7 @@ static void update(void *ptr) {
     if (mpv_initialize(_client) < 0) return NO;
 #ifdef SHELF_TEST
     mpv_request_log_messages(_client, "warn");
+    mpv_observe_property(_client, 0, "sub-text", MPV_FORMAT_NODE);
 #endif
     [self.openGLContext makeCurrentContext];
     mpv_opengl_init_params init = { .get_proc_address = resolve };
@@ -101,7 +102,7 @@ static void update(void *ptr) {
     mpv_render_context_set_update_callback(_renderer, update, (__bridge void *)self);
     for (NSString *name in @[@"time-pos", @"duration", @"pause", @"paused-for-cache",
             @"track-list", @"sid", @"aid", @"chapter-list", @"demuxer-cache-state", @"sub-delay",
-            @"sub-scale", @"sub-color", @"speed", @"volume", @"mute", @"hwdec-current",
+            @"sub-scale", @"sub-color", @"speed", @"volume", @"mute", @"hwdec-current", @"container-fps",
             @"user-data/shelf/sync-status", @"user-data/shelf/auto"]) {
         mpv_observe_property(_client, 0, name.UTF8String, MPV_FORMAT_NODE);
     }
@@ -113,7 +114,17 @@ static void update(void *ptr) {
     if (!_client || !args.count || args.count > 12) return;
     const char *argv[13] = {0};
     for (NSUInteger i=0; i<args.count; ++i) argv[i] = args[i].UTF8String;
-    mpv_command_async(_client, [args.firstObject isEqual:@"loadfile"], argv);
+    uint64_t tag = [args.firstObject isEqual:@"loadfile"] ? 1 : ([args.firstObject isEqual:@"sub-add"] ? 2 : 0);
+    if (mpv_command_async(_client, tag, argv) < 0 && tag == 2 && self.event) self.event(@"caption-failed", @YES);
+}
+
+- (BOOL)attachSubtitle:(NSData *)data language:(NSString *)language title:(NSString *)title {
+    if (!_client || !_directory || data.length > 2*1024*1024) return NO;
+    NSString *file = [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"srt"];
+    NSString *path = [_directory stringByAppendingPathComponent:file];
+    if (![data writeToFile:path options:NSDataWritingAtomic error:nil]) return NO;
+    [self send:@[@"sub-add",path,@"select",title,language]];
+    return YES;
 }
 
 - (void)drainEvents {
@@ -133,7 +144,8 @@ static void update(void *ptr) {
                 break;
             }
             case MPV_EVENT_COMMAND_REPLY:
-                if (e->error < 0 && e->reply_userdata) self.event(@"failed", @(e->error));
+                if (e->error < 0 && e->reply_userdata == 1) self.event(@"failed", @(e->error));
+                if (e->error < 0 && e->reply_userdata == 2) self.event(@"caption-failed", @(e->error));
                 break;
             case MPV_EVENT_PLAYBACK_RESTART: self.event(@"playing", @YES); break;
 #ifdef SHELF_TEST

@@ -91,9 +91,25 @@ private struct CaptionPanel: View {
                 Button { openFile() } label: { Image(systemName:"folder").frame(width:26,height:22) }.help("Open subtitles…")
                 Button { dismiss() } label: { Image(systemName:"xmark").frame(width:22,height:22) }.help("Close subtitles")
             }
-            DetailMenu(title:"Subtitle track",selection:Binding(get:{ player.sid },set:{
-                player.set("sid",$0 == 0 ? "no" : String($0))
-            }),options:[(0,"Off")] + player.subtitles.map { ($0.id,$0.name) })
+            HStack {
+                Text("Auto-load")
+                Spacer()
+                DetailMenu(title:"Preferred subtitles",selection:Binding(get:{ player.captionLanguage },set:player.setCaptionLanguage),
+                    options:CaptionLanguage.allCases.map { ($0,$0.label) }).frame(width:150)
+            }
+            DetailMenu(title:"Subtitle track",selection:Binding(get:{ player.sid },set:player.chooseSubtitle),
+                options:[(0,"Off")] + player.subtitles.map { ($0.id,$0.name) })
+            if player.canSearch {
+                HStack {
+                    Text(player.captionNote.isEmpty ? "OpenSubtitles" : player.captionNote).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer()
+                    if player.findingCaptions {
+                        Button("Cancel") { player.chooseSubtitle(player.sid) }
+                    } else if player.captionNote != "One match" {
+                        Button(player.captionNote.hasPrefix("Match ") ? "Try another" : "Find online",action:player.findCaptions)
+                    }
+                }.foregroundStyle(amber)
+            }
             HStack {
                 Text("Auto sync")
                 Spacer()

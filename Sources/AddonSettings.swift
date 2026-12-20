@@ -3,6 +3,10 @@ import SwiftUI
 struct AddonSettings: View {
     @ObservedObject var store: AddonStore
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(CaptionLanguage.onlineKey) private var online = true
+    @AppStorage(CaptionLanguage.key) private var language: CaptionLanguage = .english
+    @AppStorage("setup.dismissed") private var dismissedSetup = false
+    @State private var connected = false
     @State private var link = ""
     @State private var remember = false
     @State private var checking = false
@@ -31,6 +35,8 @@ struct AddonSettings: View {
                     let item = try await AddonAPI.install(url,remember:remember)
                     try Task.checkCancellation()
                     try store.add(item)
+                    dismissedSetup = true
+                    connected = true
                     link = ""
                 } catch {
                     if !Task.isCancelled { message = error.localizedDescription }
@@ -58,13 +64,13 @@ struct AddonSettings: View {
     }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:16) {
+        VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text("Stream add-ons").font(.title2.bold())
+                Text(store.items.isEmpty ? "Connect a stream add-on" : "Add-ons & subtitles").font(.title2.bold())
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("Paste a Stremio-compatible manifest link for movies or TV. Enabled add-ons receive the title or episode ID when you open its sources.")
+            Text("Copy the manifest link from a trusted Stremio-compatible provider. Check the address below before adding it. Enabled providers see the titles you open and your IP address.")
                 .foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
             HStack(spacing:10) {
                 SecureField("https://…/manifest.json or stremio://…",text:$link)
@@ -76,6 +82,10 @@ struct AddonSettings: View {
                 Button(checking ? "Checking…" : "Add",action:install)
                     .buttonStyle(Pill(primary:true)).disabled(link.isEmpty)
             }.disabled(checking || store.readError)
+            if connected && link.isEmpty && !store.items.isEmpty && message == nil {
+                Label("Connected. Choose Done, then pick a title and a source.",systemImage:"checkmark.circle.fill")
+                    .foregroundStyle(amber)
+            }
             if let address {
                 Text("Connect to \(address.host ?? "")").fontWeight(.medium).lineLimit(2)
                 Toggle("Remember after quitting",isOn:$remember).toggleStyle(.checkbox).disabled(checking)
@@ -91,9 +101,23 @@ struct AddonSettings: View {
                 Divider()
                 ScrollView {
                     VStack(spacing:7) { ForEach(store.items) { item in row(item) } }
-                }.frame(height:min(190,CGFloat(store.items.count)*66))
+                }.frame(height:min(130,CGFloat(store.items.count)*68))
             }
-        }.padding(24).frame(width:510).background(ink)
+            Divider()
+            HStack {
+                Text("Auto-load subtitles").font(.headline)
+                Spacer()
+                DetailMenu(title:"Preferred subtitles",selection:$language,
+                    options:CaptionLanguage.allCases.map { ($0,$0.label) }).frame(width:170)
+            }
+            if language != .off {
+                VStack(alignment:.leading,spacing:6) {
+                    Toggle("Find missing subtitles online",isOn:$online).toggleStyle(.checkbox).tint(amber)
+                    Text("Shelf checks the video first. Online searches send the IMDb ID and episode number to the OpenSubtitles v3 add-on, which also sees your IP address.")
+                        .foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                }
+            }
+        }.padding(24).frame(width:540).background(ink)
             .onDisappear { work?.cancel() }
             .alert("Remove this add-on?",isPresented:Binding(get:{removing != nil},set:{if !$0 {removing = nil}}),presenting:removing) { item in
                 Button("Remove",role:.destructive) { change { try store.remove(item.id) } }

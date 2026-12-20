@@ -41,8 +41,8 @@
     <h1>Pick a movie. <em>Press play.</em></h1>
     <p>Find a movie or series, choose a stream from your add-ons and watch in the same window. Shelf includes a native player built for Apple silicon.</p>
     <div class="actions">
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.0/Shelf-0.6.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
-      <a class="secondary" href="#addons">Set up add-ons<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></svg></a>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.1/Shelf-0.6.1-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <a class="secondary" href="#setup">Install guide<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></svg></a>
     </div>
     <p class="requirements"><strong>10.9 MB</strong> · Player included · macOS 15+</p>
   </div>
@@ -60,7 +60,7 @@
       <div class="chart">
         <h2>Opening the <em>app</em></h2>
         <p>Time from launch to the first window.</p>
-        <div class="row"><strong>Shelf 0.6</strong><span>348 ms</span></div>
+        <div class="row"><strong>Shelf 0.6.0</strong><span>348 ms</span></div>
         <div class="track"><div class="bar current"></div></div>
         <div class="row"><strong>Stremio 4.4 <span>Intel via Rosetta</span></strong><span>1,108 ms</span></div>
         <div class="track"><div class="bar"></div></div>
@@ -68,7 +68,7 @@
       <div class="chart">
         <h2>Starting a <em>video</em></h2>
         <p>Time from pressing Play to starting a video stored on the Mac.</p>
-        <div class="row"><strong>Shelf 0.6 <span>Built-in player</span></strong><span>228 ms</span></div>
+        <div class="row"><strong>Shelf 0.6.0 <span>Built-in player</span></strong><span>228 ms</span></div>
         <div class="track"><div class="bar current"></div></div>
         <div class="row"><strong>Shelf 0.5 <span>Separate player</span></strong><span>666 ms</span></div>
         <div class="track"><div class="bar previous"></div></div>
@@ -105,7 +105,7 @@
     </article>
     <article>
       <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h2m3 0h7M6 16h7m3 0h2"/></svg>
-      <h3>Adjust subtitles</h3><p>Change the size, color or timing as you watch. Auto sync uses the audio to help match subtitles to speech.</p>
+      <h3>Adjust subtitles</h3><p>Pick a language once. Shelf checks the video first, then looks online for missing subtitles. Adjust size, color and timing as you watch.</p>
     </article>
     <article>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5v14l9-7zm10 0v14l9-7z"/></svg>
@@ -117,13 +117,18 @@
   <div class="install wrap">
     <div>
       <h2>Get Shelf<br><em>for Mac.</em></h2>
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.0/Shelf-0.6.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
-      <p class="requirements">Shelf 0.6.0 · <strong>10.9 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.1/Shelf-0.6.1-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <p class="requirements">Shelf 0.6.1 · <strong>10.9 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
     </div>
     <div class="faq">
-      <details open><summary>How do I install Shelf?</summary>
-        <p>Open the DMG and drag Shelf into Applications. The 10.9 MB download includes the player. Shelf uses about 32 MB of disk space, plus temporary space while you watch.</p>
-        <p>This release uses an ad hoc signature and has no Apple notarization. macOS may block it. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.6.0">release notes and checksum</a> before installing.</p>
+      <details id="setup" open>
+        <summary>Install Shelf</summary>
+        <ol class="steps">
+          <li><strong>Move Shelf to Applications</strong><p>Open the downloaded DMG. Drag Shelf onto the Applications folder, eject the disk image and open Shelf from Applications.</p></li>
+          <li><strong>Check the first launch</strong><p>Apple hasn’t notarized this release. If macOS can’t verify the developer, check the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.6.1">release and checksum</a>. Only if you trust the download, go to <strong>System Settings → Privacy &amp; Security</strong> after the first attempt and choose <strong>Open Anyway</strong> for Shelf if available.</p>
+          <p>Stop if macOS reports damage or malware. <a href="https://support.apple.com/en-us/102445">Read Apple’s guide</a>.</p></li>
+          <li><strong>Choose your source</strong><p>Browse and save titles right away. To watch, select <a href="#addons">Connect add-on</a>, paste a trusted provider’s manifest link and confirm the address. Select <strong>Add</strong>, then <strong>Done</strong>.</p></li>
+        </ol>
       </details>
       <details id="addons"><summary>How do I add a stream provider?</summary>
         <p>Shelf comes with a catalog and no stream providers. Open <strong>Add-ons</strong> or press <kbd>⌘,</kbd>, paste a trusted Stremio-compatible HTTPS or stremio:// manifest link, check the host and choose <strong>Add</strong>. You can disable or remove each add-on at any time.</p>
@@ -131,10 +136,12 @@
       </details>
       <details><summary>What information leaves my Mac?</summary>
         <p>Catalog and artwork services receive your requests. Opening a title sends its IMDb or episode ID to compatible enabled add-ons. These services see your IP address. Remembered links are stored locally without encryption. Leave links with credentials in session-only mode.</p>
+        <p>Online subtitle searches share the IMDb ID, episode details and your IP address with the OpenSubtitles v3 add-on. To keep subtitle selection local, turn off <strong>Find missing subtitles online</strong> in <strong>Add-ons</strong> before watching.</p>
         <p>If results include torrents, general peer discovery can expose your IP address. Shelf joins a specific torrent only after you select it. Peers and trackers can see your IP address and the torrent identifier. File uploads are disabled.</p>
       </details>
       <details><summary>Which subtitles can I use?</summary>
-        <p>Select an embedded track or drag a subtitle file onto the video. Automatic timing works best with clear dialogue and a consistent delay. You can adjust the delay manually. Image-based subtitles have fixed styling.</p>
+        <p>Shelf starts with English. Choose a language or <strong>Off</strong> in <strong>Add-ons</strong> or the player’s <strong>CC</strong> menu. If a track is missing, Shelf searches the OpenSubtitles v3 add-on while the video plays. You can also drop a subtitle file onto the video.</p>
+        <p>Availability and timing vary by release. Use <strong>Try another</strong> when more matches are available, or adjust the delay. Auto sync works best with clear dialogue.</p>
       </details>
       <details><summary>Where can I find the source code?</summary>
         <p>The <a href="https://github.com/arnavpisces/shelf">GitHub repository</a> includes the SwiftUI interface, Go streaming engine, embedded libmpv player, build instructions and tests. You can also <a href="https://github.com/arnavpisces/shelf/issues">report an issue</a> there.</p>

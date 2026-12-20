@@ -18,14 +18,23 @@ for (const button of choices) {
 preview.addEventListener('load', () => preview.classList.add('loaded'))
 preview.addEventListener('animationend', () => preview.classList.remove('loaded'))
 
-const setup = document.getElementById('addons')
-function showSetup() {
-  if (location.hash === '#addons') setup.open = true
+function showGuide(id) {
+  if (id === '#addons' || id === '#setup') document.querySelector(id).open = true
 }
-showSetup()
-window.addEventListener('hashchange', showSetup)
-for (const link of document.querySelectorAll('a[href="#addons"]')) {
-  link.addEventListener('click', () => { setup.open = true })
+showGuide(location.hash)
+window.addEventListener('hashchange', () => showGuide(location.hash))
+for (const link of document.querySelectorAll('a[href="#addons"], a[href="#setup"]')) {
+  link.addEventListener('click', () => showGuide(link.hash))
+}
+// Keep the native download link working even when scripts are disabled.
+for (const link of document.querySelectorAll('a[href$=".dmg"]')) {
+  link.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    showGuide('#setup')
+    const guide = document.getElementById('setup')
+    guide.querySelector('summary').focus({preventScroll: true})
+    guide.scrollIntoView({block: 'start'})
+  })
 }
 
 if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

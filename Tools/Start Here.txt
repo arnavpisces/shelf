@@ -1,0 +1,26 @@
+Welcome to Shelf
+
+Apple silicon  •  macOS 15 or later
+
+1. Drag Shelf into Applications, then eject the disk image.
+   Open Shelf from Applications.
+
+2. If macOS cannot verify the developer, stop and check the source.
+   This version is not notarized by Apple. Compare the download with
+   the checksum in the official release before deciding whether to open it.
+
+   Only if you trust this copy, go to System Settings → Privacy & Security
+   after the first attempt. Look for Shelf and choose Open Anyway if available.
+   Never override a damaged app or malware warning.
+
+   Apple’s guide  https://support.apple.com/en-us/102445
+
+3. Browse and save titles right away. To watch, choose Connect add-on.
+   Paste a trusted provider’s manifest link, check its address, then choose
+   Add and Done. Open a title and choose an authorized source.
+
+Shelf looks for English subtitles by default. To change the language or
+disable online searches before playback, open Add-ons (⌘,).
+
+Only use content and services you have permission to access.
+https://getshelf-mac.pages.dev/#install

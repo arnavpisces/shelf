@@ -10,6 +10,7 @@ trap 'rm -r "$temp"' EXIT
 mkdir -p "$temp/stage"
 ditto --noextattr --noqtn Shelf.app "$temp/stage/Shelf.app"
 ln -s /Applications "$temp/stage/Applications"
+cp "Tools/Start Here.txt" "$temp/stage/Start Here.txt"
 hdiutil create -quiet -fs HFS+ -volname Shelf -srcfolder "$temp/stage" -format ULMO "$temp/$image"
 hdiutil verify -quiet "$temp/$image"
 mv "$temp/$image" .build/

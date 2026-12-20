@@ -136,6 +136,13 @@ article h3{margin:15px 0 12px}
 .install h2{font-size:clamp(60px,6.5vw,90px);line-height:1}
 .install .button{margin-top:34px}
 .faq{border-bottom:1px solid var(--line)}
+.steps{list-style:none;padding:0;margin:0;counter-reset:step}
+.steps li{counter-increment:step;position:relative;padding:0 0 22px 46px}
+.steps li:before{content:counter(step);display:grid;place-items:center;position:absolute;left:0;top:-2px;
+  width:30px;height:30px;border-radius:50%;border:1px solid #ffba772e;background:#ffba770d;color:var(--accent);font-weight:500}
+.steps li>strong{font-size:17px;font-weight:500;letter-spacing:-.02em}
+.steps p{padding:6px 0 0}
+.steps p+p{padding-top:12px}
 .faq summary{font-size:18px;letter-spacing:-.02em}
 details{scroll-margin-top:20px}
 kbd{font:inherit;color:white}

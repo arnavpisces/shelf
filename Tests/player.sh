@@ -6,4 +6,4 @@ mkdir -p "$app/MacOS"
 (cd Engine && go test -c -o ../.build/stream-test .)
 cp Tests/local-playback.sh "$app/MacOS/shelf-engine"
 chmod +x "$app/MacOS/shelf-engine"
-SHELF_TEST=1 Tools/compile.sh "$app" Check -Osize -whole-module-optimization Sources/{Network,Playback,PlayerView,Design}.swift Tests/PlaybackCheck.swift
+SHELF_TEST=1 Tools/compile.sh "$app" Check -D SHELF_TEST -Osize -whole-module-optimization Sources/{Network,Addons,OnlineSubtitles,Playback,PlayerView,Design}.swift Tests/PlaybackCheck.swift

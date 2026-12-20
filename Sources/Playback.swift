@@ -74,7 +74,7 @@ private final class EngineSession {
         stop()
         error = nil
         defer { discardPrepared() }
-        let player = PlayerSession(movie:movie,library:library,resume:resume)
+        let player = PlayerSession(movie:movie,library:library,resume:resume,release:stream.label)
         session = player
         player.finish = { [weak self, weak player] failure in
             guard let self, let player, player === self.session else { return }
@@ -179,7 +179,21 @@ struct PlayerTrack: Identifiable {
     private(set) var firstFrame: TimeInterval?
     private(set) var restart: TimeInterval?
 
-    init(movie: Movie, library: Library, resume: Bool) {
+    @Published private(set) var captionLanguage = CaptionLanguage.preferred
+    @Published private(set) var captionNote = ""
+    @Published private(set) var findingCaptions = false
+    private var captionTask: Task<Void,Never>?
+    private var captionRows = [[String:Any]]()
+    private var reviewed = false
+    private var nextMatch = 0
+    private var fps = 0.0
+    private let release: String
+    #if SHELF_TEST
+    private(set) var hasSubtitleText = false
+    #endif
+
+    init(movie: Movie, library: Library, resume: Bool, release: String = "") {
+        self.release = release
         self.movie = movie
         self.library = library
         startAt = resume ? max(0,(library.progress(movie)?.position ?? 0) - 3) : 0
@@ -199,6 +213,7 @@ struct PlayerTrack: Identifiable {
     }
 
     func close() {
+        cancelLookup()
         if started { save() }
         started = false
         finish = { _ in }
@@ -223,7 +238,74 @@ struct PlayerTrack: Identifiable {
     }
     func addSubtitle(_ url: URL) {
         guard url.isFileURL, ["srt","vtt","ass","ssa","sub","sup"].contains(url.pathExtension.lowercased()) else { return }
+        cancelLookup()
         surface.send(["sub-add",url.path,"select"])
+    }
+
+    private func cancelLookup() {
+        reviewed = true
+        captionTask?.cancel()
+        captionTask = nil
+        findingCaptions = false
+        captionNote = ""
+    }
+
+    func chooseSubtitle(_ id: Int) {
+        cancelLookup()
+        set("sid",id == 0 ? "no" : String(id))
+    }
+
+    func setCaptionLanguage(_ language: CaptionLanguage) {
+        UserDefaults.standard.set(language.rawValue,forKey:CaptionLanguage.key)
+        captionLanguage = language
+        nextMatch = 0
+        cancelLookup()
+        reviewed = false
+        selectCaptions()
+    }
+
+    private func selectCaptions() {
+        guard !reviewed, started, captionRows.contains(where:{ $0["type"] as? String == "video" }) else { return }
+        reviewed = true
+        if let id = captionLanguage.embedded(captionRows) {
+            chooseSubtitle(id)
+        } else {
+            chooseSubtitle(0)
+            findCaptions()
+        }
+    }
+
+    var canSearch: Bool {
+        CaptionLanguage.online && captionLanguage != .off && OnlineSubtitles.endpoint(movie) != nil
+    }
+
+    func findCaptions() {
+        guard started, canSearch, !findingCaptions else { return }
+        cancelLookup()
+        findingCaptions = true
+        captionNote = "Finding subtitles…"
+        captionTask = Task { [weak self,movie,captionLanguage,release,fps,nextMatch] in
+            do {
+                let result = try await OnlineSubtitles.fetch(movie:movie,language:captionLanguage,
+                    release:release,fps:fps,from:nextMatch)
+                guard !Task.isCancelled, let self, self.started else { return }
+                self.findingCaptions = false
+                guard let result else { self.captionNote = "No \(captionLanguage.label) match"; return }
+                self.nextMatch = (result.index + 1) % result.count
+                let title = "OpenSubtitles \(result.index + 1)"
+                self.captionNote = result.count > 1 ? "Match \(result.index + 1) of \(result.count)" : "One match"
+                if let track = self.captionRows.first(where:{ $0["title"] as? String == title && $0["lang"] as? String == captionLanguage.rawValue }),
+                   let id = track["id"] as? Int {
+                    self.set("sid",String(id))
+                } else if !self.surface.attachSubtitle(result.data,language:captionLanguage.rawValue,title:title) {
+                    self.captionNote = "Couldn’t load subtitles"
+                }
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.findingCaptions = false
+                self.captionNote = "Subtitles unavailable"
+            }
+        }
     }
 
     private func receive(_ name: String, _ value: Any) {
@@ -232,8 +314,13 @@ struct PlayerTrack: Identifiable {
         guard number.isFinite, abs(number) < 1e12 else { return }
         let now = ProcessInfo.processInfo.systemUptime
         switch name {
+        #if SHELF_TEST
+        case "sub-text": hasSubtitleText = !(value as? String ?? "").isEmpty
+        #endif
+        case "container-fps": fps = number
+        case "caption-failed": captionNote = "Couldn’t load subtitles"
         case "frame": firstFrame = now
-        case "playing": restart = now; status = ""
+        case "playing": restart = now; status = ""; if movie.imdbURL != nil { selectCaptions() }
         case "failed": finish("Could not play this video. Try another source.")
         case "finished":
             if duration > 0 { lastPosition = duration }
@@ -268,6 +355,8 @@ struct PlayerTrack: Identifiable {
             }
             subtitles = tracks("sub")
             audio = tracks("audio")
+            captionRows = rows
+            if restart != nil && movie.imdbURL != nil { selectCaptions() }
         case "chapter-list":
             chapters = (value as? [[String:Any]] ?? []).enumerated().compactMap { i,row in
                 guard let time = row["time"] as? Double else { return nil }

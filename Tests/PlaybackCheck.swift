@@ -29,7 +29,12 @@ import SwiftUI
     }
     static func direct(_ path: String) async throws {
         let t = now
-        let p = PlayerSession(movie:sample,library:library,resume:false)
+        let mode = ProcessInfo.processInfo.environment["SHELF_CAPTION_TEST"]
+        let title = Movie(id:"tt1254207",name:"Test",releaseInfo:nil,runtime:nil,imdbRating:nil,
+            description:nil,poster:nil,background:nil,genres:nil)
+        UserDefaults.standard.set(mode != "disabled",forKey:CaptionLanguage.onlineKey)
+        UserDefaults.standard.set("eng",forKey:CaptionLanguage.key)
+        let p = PlayerSession(movie:mode == nil ? sample : title,library:library,resume:false)
         p.finish = { failure in playback.error = failure ?? "Unexpected end" }
         p.start()
         print("setup-ms",Int((now-t)*1000))
@@ -40,7 +45,28 @@ import SwiftUI
         show(p)
         defer { p.close() }
         try await loaded(p,t)
-        if let shot = ProcessInfo.processInfo.environment["SHELF_SHOT"] {
+        if let mode {
+            p.set("pause","yes")
+            try await wait("pause") { p.paused }
+            if mode == "disabled" {
+                guard !p.findingCaptions, !p.canSearch, p.sid == 0 else { throw Failure("Disabled lookup") }
+            } else if mode == "cancel" {
+                p.chooseSubtitle(0)
+                try await Task.sleep(for:.seconds(2))
+                guard p.sid == 0, !p.findingCaptions, p.subtitles.isEmpty else { throw Failure("Late attachment") }
+            } else if mode == "embedded" {
+                try await wait("embedded") { p.sid > 0 && p.subtitles.count == 1 }
+                guard p.captionNote.isEmpty && !p.findingCaptions else { throw Failure("Unexpected search") }
+            } else {
+                try await wait("online track",seconds:25) { p.sid > 0 && p.subtitles.contains { $0.name.contains("OpenSubtitles") } }
+                p.seek(3)
+                try await wait("subtitle cue") { p.hasSubtitleText }
+            }
+            p.chooseSubtitle(0)
+            p.seek(4)
+            try await wait("manual off") { p.sid == 0 && p.position >= 3.95 && !p.hasSubtitleText }
+            print("Subtitle test passed",mode)
+        } else if let shot = ProcessInfo.processInfo.environment["SHELF_SHOT"] {
             p.set("sid","1")
             p.seek(67)
             try await wait("preview seek") { p.position >= 66 }

@@ -182,6 +182,9 @@ func stream(ctx context.Context, s source, dir string, c *torrent.Client, capaci
 		return errors.New("Empty video file. Choose another source.")
 	}
 	prime(f)
+	if runtime.GOOS == "android" {
+		defer primeTVIndex(f)()
+	}
 	address, closeServer, err := serve(f, capacity)
 	if err != nil {
 		return errors.New("Could not open a local playback port.")
@@ -294,6 +297,38 @@ func serve(f *torrent.File, capacity int64) (string, func(), error) {
 // alone unless the demuxer actually asks for an index there.
 func prime(f *torrent.File) {
 	f.Torrent().Piece(f.BeginPieceIndex()).SetPriority(torrent.PiecePriorityNow)
+}
+
+// Media3 commonly requests an MKV cue table or MP4 index at the end before
+// returning to the first sample. Overlap that single piece with the header.
+// Release both hints once a player is reading so an eviction cannot pin them.
+func primeTVIndex(f *torrent.File) func() {
+	t := f.Torrent()
+	first, last := f.BeginPieceIndex(), f.EndPieceIndex()-1
+	switch strings.ToLower(filepath.Ext(f.Path())) {
+	case ".mkv", ".mp4", ".webm", ".m4v":
+	default:
+		last = first
+	}
+	if last > first && t.Info().PieceLength <= 8<<20 {
+		t.Piece(last).SetPriority(torrent.PiecePriorityReadahead)
+	} else {
+		last = first
+	}
+	// This is only a startup hint. Active readers own their own priorities.
+	done := make(chan struct{})
+	timer := time.AfterFunc(25*time.Second, func() {
+		defer close(done)
+		t.Piece(first).SetPriority(torrent.PiecePriorityNone)
+		if last != first {
+			t.Piece(last).SetPriority(torrent.PiecePriorityNone)
+		}
+	})
+	return func() {
+		if !timer.Stop() {
+			<-done
+		}
+	}
 }
 
 // Keep probes and random seeks small. Only widen the window for sequential reads.

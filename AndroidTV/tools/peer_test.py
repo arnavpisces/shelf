@@ -1,15 +1,41 @@
 """Drive the benchmark APK with a private two-peer source over adb reverse."""
 import contextlib
 import re
+import socket
+import socketserver
 import subprocess
+import threading
 import time
 import device_test as tv
 
+# In stall mode, let metadata through, then hold the first piece until
+# the player detects the stall. Both ends of the relay are loopback-only.
+release = threading.Event()
+
+
+class DelayedSeed(socketserver.BaseRequestHandler):
+    def handle(self):
+        def copy(src, dest, delay=False):
+            sent = 0
+            with contextlib.suppress(OSError):
+                while data := src.recv(16384):
+                    if delay and sent >= 32768 and not release.wait(35):
+                        return
+                    dest.sendall(data)
+                    sent += len(data)
+                dest.shutdown(socket.SHUT_WR)
+
+        with socket.create_connection(("127.0.0.1", int(peer))) as seed_socket:
+            threading.Thread(target=copy, args=(self.request, seed_socket), daemon=True).start()
+            copy(seed_socket, self.request, True)
+
+
+stall = tv.args.clips == ["stall"]
 with contextlib.ExitStack() as cleanup:
     helper = tv.root.parent / "tvfixture"
     subprocess.run(["go","build","-o",helper,"./cmd/tvfixture"],
                    cwd=tv.root.parents[2] / "Engine",check=True)
-    seed = cleanup.enter_context(subprocess.Popen([helper,tv.root/"avc.mkv"],
+    seed = cleanup.enter_context(subprocess.Popen([helper,tv.root/("hevc.mkv" if stall else "avc.mkv")],
                                 stdout=subprocess.PIPE,stdin=subprocess.PIPE,text=True))
     api, peer = seed.stdout.readline().strip().split()
     def reverse(host):
@@ -17,7 +43,15 @@ with contextlib.ExitStack() as cleanup:
         tv.adb("reverse","--no-rebind",f"tcp:{port}",f"tcp:{host}")
         cleanup.callback(tv.adb,"reverse","--remove",f"tcp:{port}")
         return port
-    server, port = reverse(api), reverse(peer)
+    endpoint = peer
+    if stall:
+        relay = cleanup.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 0), DelayedSeed))
+        relay.daemon_threads = True
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        cleanup.callback(relay.shutdown)
+        cleanup.callback(release.set)
+        endpoint = str(relay.server_address[1])
+    server, port = reverse(api), reverse(endpoint)
     tv.since = tv.adb("shell",r"date +%m-%d\ %H:%M:%S.%3N")
     tv.adb("shell","am","start","-W","-n",tv.component,"-a","io.shelf.tv.FIXTURE",
            "--ei","api",server,"--ei","port",port)
@@ -26,6 +60,13 @@ with contextlib.ExitStack() as cleanup:
     assert "firstMs=" not in tv.messages()
     start = time.monotonic()
     tv.key("DPAD_CENTER")
+    if stall:
+        log = tv.wait_for("buffer retry position=0", 35)
+        assert "firstMs=" not in log and "transfer stats available" in log, log
+        release.set()
+        log = tv.wait_for("firstMs=", 18)
+        assert log.count("buffer retry position=") == 1, log
+        print("Private peer delivered video after one automatic retry", flush=True)
     tv.wait_for("firstMs=",35)
     print("Remote to first frame, including adb and polling",round((time.monotonic()-start)*1000),"ms",flush=True)
     tv.wait_for("captions rendered")

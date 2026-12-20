@@ -119,8 +119,8 @@
       <div>
         <h2>Shelf for<br><em>Android TV.</em></h2>
         <p>Find a movie or pick an episode with your remote. Compare streams by quality and file size, then press OK to watch. The player runs entirely on your TV.</p>
-        <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.2/Shelf-TV-0.2.2-armv7.apk"><svg aria-hidden="true"><use href="#download"/></svg>Download TV APK</a>
-        <p class="requirements"><strong>7.7 MB</strong> · Preview 0.2.2<br>Android TV 8+ with 32-bit ARM support</p>
+        <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.3/Shelf-TV-0.2.3-armv7.apk"><svg aria-hidden="true"><use href="#download"/></svg>Download TV APK</a>
+        <p class="requirements"><strong>7.7 MB</strong> · Preview 0.2.3<br>Android TV 8+ with 32-bit ARM support</p>
       </div>
       <figure><img loading="lazy" src="assets/tv.webp" width="1920" height="1080" alt="Shelf on Android TV showing the selected movie and a grid of posters"></figure>
     </div>
@@ -130,19 +130,20 @@
         <details id="tv-install" open>
           <summary>Install from a USB drive</summary>
           <ol class="steps">
-            <li><strong>Check your TV and download</strong><p>This preview supports TVs that run 32-bit ARM apps (armeabi-v7a). We tested it on a OnePlus C00 with Android 11. Compare the APK with the <a href="https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.2">release checksum</a> before installing.</p></li>
+            <li><strong>Check your TV and download</strong><p>This preview supports TVs that run 32-bit ARM apps (armeabi-v7a). We tested it on a OnePlus C00 with Android 11. Compare the APK with the <a href="https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.3">release checksum</a> before installing.</p></li>
             <li><strong>Open the APK on your TV</strong><p>Copy it to a USB drive, plug it into the TV and open the file with a trusted file manager. If prompted, allow that file manager to install unknown apps. Choose Install, then turn the permission off again. Keep Play Protect enabled.</p></li>
             <li><strong>Connect your provider</strong><p>Open Shelf from Apps. Under Add-ons, enter a trusted HTTPS or stremio:// link ending in /manifest.json. Select Check link, confirm the host and choose Add provider. Shelf ships without providers. Only play content you have permission to watch.</p></li>
           </ol>
         </details>
         <details id="tv-adb"><summary>Install with a computer or update Shelf</summary>
           <p>Use <a href="https://developer.android.com/tools/releases/platform-tools">Android Platform Tools</a> and authorize your computer on the TV. Check that the TV appears in <code>adb devices -l</code>. In the download folder, replace SERIAL with its identifier and run</p>
-          <pre><code>adb -s SERIAL install -r Shelf-TV-0.2.2-armv7.apk</code></pre>
+          <pre><code>adb -s SERIAL install -r Shelf-TV-0.2.3-armv7.apk</code></pre>
           <p>Install future public updates over this version. A development build uses a different key. Removing it clears local settings and history. Stop if an unexpected signature or security warning appears.</p>
           <p><a href="https://github.com/arnavpisces/shelf/tree/main/AndroidTV">Check the full guide for pairing, compatibility, checksums and troubleshooting.</a></p>
         </details>
         <details><summary>Use the remote</summary>
           <p>Open Movies, TV shows or Search. Choose Find streams for a movie, or select a season and episode. Choose a source to play. Press OK to pause or resume, Left or Right to skip 15 seconds, Up for subtitles and Down for audio. Back returns to the source list.</p>
+          <p>If playback stalls, Shelf retries the same source once. After 20 seconds of buffering, press OK to try again or Back to leave. If you see Start over, press Left to play from the beginning.</p>
           <p>Shelf checks the video for English subtitles first. Press Up to change the language, pick one of three text sizes or try another match. If a jump lands on damaged data in an indexed MKV, Shelf retries and can skip ahead to a readable section.</p>
           <p>Press OK on a title in Recently Watched to resume. Hold OK to start over, choose another source or remove the title. Open Files for a video on a USB drive or a direct HTTPS link.</p>
         </details>

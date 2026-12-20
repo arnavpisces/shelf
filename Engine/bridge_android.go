@@ -34,6 +34,7 @@ var tv struct {
 	disk       sync.Mutex
 	cancel     context.CancelFunc
 	status     string
+	transfer   string
 	generation int64
 }
 
@@ -60,11 +61,16 @@ func Java_io_shelf_tv_Peer_begin(env *C.JNIEnv, _ C.jobject, cache, hash C.jstri
 	ctx, cancel := context.WithCancel(context.Background())
 	tv.cancel = cancel
 	tv.status = ""
+	tv.transfer = ""
 	report := func(format string, args ...any) {
 		tv.Lock()
 		defer tv.Unlock()
 		if id != tv.generation || ctx.Err() != nil {
 			return
+		}
+		// The ready address must survive polling, but transfer data is live.
+		if strings.HasPrefix(format, "stats ") {
+			tv.transfer = fmt.Sprintf(format, args...)
 		}
 		if strings.HasPrefix(tv.status, "ready ") || strings.HasPrefix(tv.status, "error ") {
 			return
@@ -100,6 +106,16 @@ func Java_io_shelf_tv_Peer_poll(env *C.JNIEnv, _ C.jobject, id C.jlong) C.jstrin
 		status = "error Session ended."
 	}
 	return C.result(env, C.CString(status))
+}
+
+//export Java_io_shelf_tv_Peer_transfer
+func Java_io_shelf_tv_Peer_transfer(env *C.JNIEnv, _ C.jobject, id C.jlong) C.jstring {
+	tv.Lock()
+	defer tv.Unlock()
+	if int64(id) != tv.generation || tv.cancel == nil {
+		return C.result(env, C.CString(""))
+	}
+	return C.result(env, C.CString(tv.transfer))
 }
 
 //export Java_io_shelf_tv_Peer_end

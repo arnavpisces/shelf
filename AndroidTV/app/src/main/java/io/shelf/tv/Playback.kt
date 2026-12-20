@@ -31,6 +31,7 @@ internal class Playback(
     private val uri: Uri,
     private val test: Boolean,
     captionSource: CaptionSource?,
+    private val transfer: () -> String,
     captionChange: () -> Unit,
     private val aspect: (Float) -> Unit,
     private val status: (String) -> Unit,
@@ -46,6 +47,12 @@ internal class Playback(
     private var retries = 0
     private var firstMs = -1L
     private var began = 0L
+    private var waitingSince = 0L
+    private var progressAt = 0L
+    private var highWater = 0L
+    private var recovered = false
+    private var stallActions = false
+    private var requestedStart = 0L
     private var seeking = 0L
     private var desired = -1L
     private var closed = false
@@ -78,6 +85,7 @@ internal class Playback(
     private fun open(offset: Long, play: Boolean) {
         if (closed) return
         dispose()
+        requestedStart = offset
         val renderers = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(if (softwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
@@ -154,6 +162,7 @@ internal class Playback(
                 main.removeCallbacks(buffering)
                 when (state) {
                     Player.STATE_READY -> {
+                        resetWait()
                         status("")
                         val tracks = p.currentTracks
                         if (!tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
@@ -162,7 +171,13 @@ internal class Playback(
                             recoverAudio()
                         } else subtitles.ready()
                     }
-                    Player.STATE_BUFFERING -> main.postDelayed(buffering, 550)
+                    Player.STATE_BUFFERING -> {
+                        if (waitingSince == 0L) {
+                            waitingSince = elapsed()
+                            progressAt = waitingSince
+                        }
+                        main.postDelayed(buffering, 550)
+                    }
                     Player.STATE_ENDED -> {
                         metric("ended")
                         main.post { if (p === current) ended() }
@@ -178,7 +193,7 @@ internal class Playback(
                     error.errorCode in 2000..2002 && retries < 1 -> {
                         retries++
                         status("Reconnecting…")
-                        val at = p.currentPosition
+                        val at = target(p)
                         val resume = p.playWhenReady
                         main.postDelayed({ if (p === current) open(at, resume) }, 350)
                     }
@@ -218,6 +233,7 @@ internal class Playback(
         if (test) main.postDelayed(object : Runnable {
             override fun run() {
                 if (current !== p) return
+                if (transfer().isNotBlank()) metric("transfer stats available")
                 val count = p.videoDecoderCounters?.renderedOutputBufferCount ?: 0
                 if (count > 0 && firstMs >= 0) metric("rendered=$count firstMs=$firstMs audio=$audioStarted")
                 if (count == 0 || firstMs < 0 || !audioStarted) main.postDelayed(this,500)
@@ -225,7 +241,99 @@ internal class Playback(
         },1500)
     }
 
-    private val buffering = Runnable { if (current?.playbackState == Player.STATE_BUFFERING) status("Buffering…") }
+    private fun resetWait() {
+        main.removeCallbacks(buffering)
+        waitingSince = 0
+        highWater = 0
+        recovered = false
+        stallActions = false
+    }
+
+    private fun target(p: ExoPlayer): Long {
+        // On a cold open Media3 can temporarily report position zero while
+        // it is still reading the index for a saved position.
+        return if (!rendered && seeking == 0L) requestedStart else p.currentPosition
+    }
+
+    private fun reload(p: ExoPlayer, offset: Long) {
+        // Replace only the media item. The selected peer session, loopback
+        // port and verified disk pieces all survive this operation.
+        metric("buffer retry position=$offset")
+        requestedStart = offset
+        recovered = true
+        stallActions = false
+        progressAt = elapsed()
+        highWater = 0
+        status("Retrying the same source…")
+        p.setMediaItem(MediaItem.fromUri(uri),offset)
+        p.prepare()
+    }
+
+    private val buffering = object : Runnable {
+        override fun run() {
+            val p = current ?: return
+            if (closed || p.playbackState != Player.STATE_BUFFERING) return
+            val now = elapsed()
+            val waited = now - waitingSince
+            val playable = p.totalBufferedDuration.coerceAtLeast(0)
+            if (playable > highWater + 100) {
+                highWater = playable
+                progressAt = now
+            }
+            // Incoming network bytes alone don't mean the selected tracks
+            // are playable. Bound retries even if requests keep succeeding.
+            if (!recovered && p.playWhenReady && desired < 0 && now-progressAt >= 12000) {
+                reload(p,target(p))
+            } else {
+                val stats = if (waited >= 2000) transfer() else ""
+                val label = when {
+                    waited >= 20000 -> "Still waiting for video"
+                    !rendered && requestedStart > 0 -> "Resuming at %d:%02d".format(requestedStart/60000,requestedStart/1000%60)
+                    recovered && now-progressAt < 3500 -> "Retrying the same source…"
+                    else -> "Buffering…"
+                }
+                val lines = mutableListOf(label)
+                if (stats.isNotBlank()) lines.add(stats)
+                if (waited >= 5000) {
+                    val seconds = waited/1000
+                    metric("buffer wait=$seconds playable=$playable position="+target(p))
+                    if (playable > 0) lines.add("%.1f s buffered".format(playable/1000.0))
+                    else if (waited in 8000L until 20000L) lines.add("Waiting for video   ·   "+seconds+"s")
+                }
+                if (!stallActions && waited >= 20000) {
+                    stallActions = true
+                    metric("buffer actions")
+                }
+                if (stallActions) {
+                    val left = when {
+                        beforeSeek != null -> "Left to return   ·   "
+                        target(p) > 0 -> "Left to start over   ·   "
+                        else -> ""
+                    }
+                    lines.add(left+"OK to retry   ·   Back to exit")
+                }
+                status(lines.joinToString("\n"))
+            }
+            main.removeCallbacks(this)
+            main.postDelayed(this,1000)
+        }
+    }
+
+    fun handleStall(ok: Boolean, left: Boolean): Boolean {
+        val p = current ?: return false
+        if (!stallActions || p.playbackState != Player.STATE_BUFFERING) return false
+        val at = when {
+            ok -> target(p)
+            left && (beforeSeek != null || target(p)>0) -> beforeSeek ?: 0L
+            else -> return false
+        }
+        resetWait()
+        waitingSince = elapsed()
+        reload(p,at)
+        p.playWhenReady = true
+        main.postDelayed(buffering,550)
+        return true
+    }
 
     private fun recoverAudio() {
         val p = current ?: return
@@ -236,14 +344,14 @@ internal class Playback(
         switchedAudio = true
         softwareAudio = !softwareAudio
         status("Changing audio decoder…")
-        val pos = p.currentPosition
+        val pos = target(p)
         val play = p.playWhenReady
         main.post { if (current === p) open(pos, play) }
     }
 
     private fun fail(message: String) {
         val p = current ?: return
-        failedPosition = p.currentPosition
+        failedPosition = target(p)
         main.post {
             if (current === p) {
                 dispose()
@@ -260,6 +368,12 @@ internal class Playback(
 
     fun seekBy(delta: Long) {
         if (!seekable || duration <= 0) return
+        resetWait()
+        if (current?.playbackState == Player.STATE_BUFFERING) {
+            waitingSince = elapsed()
+            progressAt = waitingSince
+            main.postDelayed(buffering,550)
+        }
         if (beforeSeek == null) beforeSeek = position
         desired = (position + delta).coerceIn(0L, (duration - 250L).coerceAtLeast(0))
         seeking = elapsed()
@@ -298,6 +412,7 @@ internal class Playback(
 
     private fun dispose() {
         main.removeCallbacksAndMessages(null)
+        stallActions = false
         desired = -1
         seeking = 0
         val p = current

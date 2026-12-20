@@ -751,6 +751,14 @@ internal class Browser(private val a: MainActivity, private val history: History
             }
         }
     }
+    fun transfer(): String {
+        if(peer==0L) return ""
+        val fields=Peer.transfer(peer).split(" ")
+        if(fields.size!=3 || fields[0]!="stats") return ""
+        val count=fields[1].toIntOrNull() ?: return ""
+        return "$count "+(if(count==1) "peer" else "peers")+"   ·   "+fields[2]+" MiB/s"
+    }
+
     private fun endPeer() {
         waiting=false
         if(peer!=0L) Peer.end(peer)

@@ -54,3 +54,11 @@ To time a new build, run `./test.sh --play` and then `python3 Tests/benchmark.py
 On a OnePlus C00 with Android 11, the optimized 0.2.0 benchmark build played a generated 1080p H.264 MKV from one local peer. The [fixture](AndroidTV/tools/peer_test.py) uses a simulated provider and a private peer over ADB. The episode occupies the second file in a pack with a larger decoy. The test begins with a populated source list.
 
 In the final run, sending OK to observing the first frame took **2.52 s** including ADB and log polling. Media3 initialization to first frame accounted for 943 ms. The forward and backward seeks took 1,337 ms and 430 ms. One post-seek sample measured **85.5 MiB process PSS**. The test checked embedded captions and audio clock advancement with sound muted. These are single-run observations. Public discovery, network conditions and provider response times can change the result substantially. See the [earlier playback-only measurements](AndroidTV/README.md#measurements-on-the-c00-in-the-01-playback-preview).
+
+### Startup recovery on Android TV 0.2.3
+
+On the same TV model and OS, the [buffering test](AndroidTV/tools/buffering_test.py) sent one byte every 200 ms from a generated HEVC video. This kept the connection open while withholding playable video. Shelf retried once after 12 seconds without buffer growth. The first frame appeared **13.45 seconds** after the player started, including the deliberate stall. This measures recovery from a simulated failure. Normal startup times depend on the source.
+
+With two consecutive stalled reads, the test pressed OK to retry at the saved 15-second position, then repeated the test with Left to start at zero. Video and the muted audio clock advanced in all three cases.
+
+In a separate [private peer test](AndroidTV/tools/peer_test.py), the provider supplied an episode and the peer delivered metadata. A local relay held back the first video piece until the automatic retry. From selecting the source to observing the first frame took **14.69 seconds** including the deliberate stall, ADB and log polling. Shelf stayed on the selected source. No public peers were involved.

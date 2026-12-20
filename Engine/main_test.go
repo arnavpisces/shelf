@@ -256,3 +256,24 @@ func TestIdleRangeRecovery(t *testing.T) {
 		t.Fatal("stall recovery failed")
 	}
 }
+
+func TestTVIndexBeforePlayback(t *testing.T) {
+	data := make([]byte, 3<<20)
+	_, err := rand.Read(data)
+	checked(t, err)
+	f := localVideo(t, data, 32<<20, nil)
+	prime(f)
+	defer primeTVIndex(f)()
+	tr := f.Torrent()
+	first, last := f.BeginPieceIndex(), f.EndPieceIndex()-1
+	deadline := time.Now().Add(5 * time.Second)
+	for tr.PieceBytesMissing(first) != 0 || tr.PieceBytesMissing(last) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("header and index did not arrive before playback")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if tr.PieceBytesMissing(first+1) == 0 {
+		t.Fatal("startup downloaded an unrelated piece before the player requested it")
+	}
+}

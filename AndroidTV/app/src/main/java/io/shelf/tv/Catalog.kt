@@ -22,6 +22,7 @@ internal object Peer {
     init { System.loadLibrary("shelf") }
     external fun begin(cache: String, hash: String, index: Int, fixture: Int): Long
     external fun poll(id: Long): String
+    external fun transfer(id: Long): String
     external fun end(id: Long)
 }
 

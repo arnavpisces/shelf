@@ -2,7 +2,7 @@
 
 **Find a movie, pick a stream and press play.** A native player for Apple silicon Macs and Android TV with movie and series catalogs, user-installed stream add-ons and local watch history.
 
-[Download Shelf 0.6.4 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.4/Shelf-0.6.4-arm64.dmg) · [Android TV 0.2.2 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.2/Shelf-TV-0.2.2-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
+[Download Shelf 0.6.4 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.4/Shelf-0.6.4-arm64.dmg) · [Android TV 0.2.3 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.3/Shelf-TV-0.2.3-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
 
 ## Lawful use only
 
@@ -18,11 +18,13 @@ History stays on each device, with up to 40 titles and the latest episode per se
 
 ## Android TV preview
 
-[Install guide, compatibility and troubleshooting](AndroidTV/README.md) · [APK and checksum](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.2)
+[Install guide, compatibility and troubleshooting](AndroidTV/README.md) · [APK and checksum](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.3)
 
 1. Use Android TV 8 or later with 32-bit ARM app support. Verify the download, transfer the APK by USB and open it in a trusted file manager. If needed, allow installs for that file manager temporarily, install Shelf and revoke the permission. The guide also covers ADB.
 2. Open **Add-ons**, enter a trusted configured manifest link ending in `/manifest.json`, choose **Check link** and confirm the provider. No stream add-ons are included.
 3. Pick a movie or episode, filter by size or quality and play a source. OK pauses, Left and Right jump 15 seconds, Up opens subtitles, Down selects audio and Back returns to sources. The player runs on the TV without a Mac.
+
+If playback stalls, Shelf retries the same source once. After 20 seconds of buffering, press OK to retry or Back to leave.
 
 Press **OK** on a recent title to resume. Hold **OK** for Start over, Choose source or Remove.
 

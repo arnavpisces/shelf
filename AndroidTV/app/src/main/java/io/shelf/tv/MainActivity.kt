@@ -120,7 +120,9 @@ class MainActivity : Activity() {
                 "movie" -> CaptionSource("tt1727587","Sintel")
                 else -> null
             } else null
-            load(uri,"Shelf",probe,subtitles=sample)
+            val offset = if (probe && BuildConfig.BUILD_TYPE == "benchmark")
+                intent.getLongExtra("probeOffset",0L).coerceAtLeast(0L) else 0L
+            load(uri,"Shelf",probe,subtitles=sample,probeOffset=offset)
         } else home()
     }
 
@@ -245,14 +247,14 @@ class MainActivity : Activity() {
         input.requestFocus()
     }
 
-    private fun load(uri: Uri, title: String, probe: Boolean = false, identity: String = uri.toString(), subtitles: CaptionSource? = null, item: Watch? = null, restart: Boolean = false) {
+    private fun load(uri: Uri, title: String, probe: Boolean = false, identity: String = uri.toString(), subtitles: CaptionSource? = null, item: Watch? = null, restart: Boolean = false, probeOffset: Long = 0L) {
         watching = item
         captionSource = subtitles
         source = uri
         sourceTitle = title
         test = probe
         key = digest(identity)
-        lastPosition = if (restart || test && item == null) 0 else prefs.getLong(key,0L)
+        lastPosition = if (restart || test && item == null) probeOffset else prefs.getLong(key,0L)
         resume = true
         startPlayer()
     }
@@ -292,10 +294,13 @@ class MainActivity : Activity() {
         bar.visibility = View.GONE
         stage.addView(bar,rect(-1,-2,Gravity.BOTTOM))
         setContentView(stage)
-        val player = Playback(this,surface,captions,uri,test,captionSource,{
+        val player = Playback(this,surface,captions,uri,test,captionSource,browser::transfer,{
             if (captionSheet && !languageMenu && sheet != null) tracks(C.TRACK_TYPE_TEXT)
         },frame::setAspectRatio,
-            { text -> message.text = text; message.visibility = if (text.isBlank()) View.GONE else View.VISIBLE },
+            { text ->
+                if (message.text != text) message.text = text
+                message.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+            },
             { reason ->
                 error = true
                 hide()
@@ -499,6 +504,7 @@ class MainActivity : Activity() {
             }
             return true
         }
+        if (event.repeatCount == 0 && p.handleStall(ok,code == KEYCODE_DPAD_LEFT)) return true
         if (event.repeatCount > 0 && code != KEYCODE_DPAD_LEFT && code != KEYCODE_DPAD_RIGHT)
             return super.dispatchKeyEvent(event)
         when {

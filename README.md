@@ -1,8 +1,8 @@
 # Shelf
 
-**Find a movie, pick a stream and press play.** A small native player for Apple silicon Macs with a focused TV and movie catalog, user-installed stream add-ons and local watch history.
+**Find a movie, pick a stream and press play.** A native player for Apple silicon Macs and Android TV with movie and series catalogs, user-installed stream add-ons and local watch history.
 
-[Download Shelf 0.6.1 for Mac · 10.9 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.1/Shelf-0.6.1-arm64.dmg) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
+[Download Shelf 0.6.2 for Mac · 10.9 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.2/Shelf-0.6.2-arm64.dmg) · [Android TV 0.2.0 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.0/Shelf-TV-0.2.0-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
 
 ## Lawful use only
 
@@ -12,15 +12,27 @@ Shelf is an independent player. It supplies no films, shows or stream providers.
 
 ![Shelf Discover with the Local and Global controls](web/assets/discover.webp)
 
-## Install
+## Android TV preview
+
+[Install guide, compatibility and troubleshooting](AndroidTV/README.md) · [APK and checksum](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.0)
+
+1. Use Android TV 8 or later with 32-bit ARM app support. Verify the download, transfer the APK by USB and open it in a trusted file manager. If needed, allow installs for that file manager temporarily, install Shelf and revoke the permission. The guide also covers ADB.
+2. Open **Add-ons**, enter a trusted configured manifest link ending in `/manifest.json`, choose **Check link** and confirm the provider. No stream add-ons are included.
+3. Pick a movie or episode, filter by size or quality and play a source. OK pauses, Left and Right jump 15 seconds, Up shows embedded subtitles, Down selects audio and Back returns to sources. The player runs on the TV without a Mac.
+
+Catalog and provider requests reveal your IP and the requested title or episode. Selecting a peer-to-peer stream shares your IP with peers. Use authorized sources only.
+
+![Movie discovery on Android TV](web/assets/tv.webp)
+
+## Install on Mac
 
 Shelf requires an Apple silicon Mac running macOS 15 or later. The **10.9 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
 
-1. Download the DMG and checksum from the [0.6.1 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.1). In the download folder, run `shasum -a 256 -c Shelf-0.6.1-arm64.dmg.sha256`.
+1. Download the DMG and checksum from the [0.6.2 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.2). In the download folder, run `shasum -a 256 -c Shelf-0.6.2-arm64.dmg.sha256`.
 2. Open the image and drag Shelf into Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks it, check the source and checksum and review [Apple’s instructions](https://support.apple.com/en-us/102445).
 3. Launch Shelf from Applications. Choose **Connect add-on** or browse the catalog first. Upgrading preserves your library and saved add-ons. Shelf 0.6 leaves any previous standalone player installation in place.
 
-## Add a stream provider
+## Add a stream provider on Mac
 
 Shelf starts with **no stream add-ons installed**. Browsing, searching and saving titles work before setup. To play a title, install a trusted [Stremio-compatible stream add-on](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md).
 
@@ -34,11 +46,12 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 
 **Privacy.** Catalog and artwork services see requests and your IP address. With peer-to-peer sources, discovery can expose your IP to other devices. Selecting a source can also reveal the file identifier to peers and trackers. Your watch history and saved titles stay on your Mac.
 
-## Watch in 0.6.1
+## Watch on Mac in 0.6.2
 
 - Choose **Movies** or **TV Shows**. Search by name or IMDb ID with **⌘F**. Adjust Local–Global, change your region or shuffle. Ranking uses ratings, genre variety, daily rotation, Saved and Continue Watching.
 - Open a title for the synopsis, cast, IMDb link, seasons and episodes. Combine quality and size filters. Each size band includes its lower limit. Sources without a size appear under **All sizes** and **Unknown size**. Choose **Smallest first** or **Largest first** to sort known sizes and leave unknown ones at the end. **Fast start** balances reported seeders and file size and puts direct HTTPS options first. The MiB/s number estimates the average speed a release needs. Hover to see the provider’s full text.
-- Playback opens inside Shelf. Move the pointer to see buffered ranges and playback controls. Drag the timeline and release to seek once. Use **Space** to pause, **← / →** to seek, **F** for fullscreen or **Q** to close. Right-click for audio, speed, chapters and other controls.
+- Playback opens inside Shelf. Move the pointer to see buffered ranges and playback controls. Drag the timeline and release to seek once. Use **Space / K** to pause or play, **← / →** to skip five seconds, **J / L** to skip ten seconds and **0–9** to jump to a percentage of the video. The on-screen buttons jump 15 seconds. **F** toggles fullscreen and **Q** closes the player.
+- Click the speaker to set playback volume from 0–150%. Click the percentage to reset to 100%. **↑ / ↓** change volume by five points and **M** toggles mute. Boosting above 100% may distort loud audio. Right-click for audio, speed, chapters and other controls.
 - Shelf selects English subtitles by default. Choose another language or **Off** in **Add-ons** or **CC → Auto-load**. Shelf checks the video first. If a track is missing, the OpenSubtitles v3 add-on receives the IMDb ID, episode details when applicable and your IP address. Release matching happens locally. Turn off **Find missing subtitles online** in **Add-ons** to use only local tracks. Availability and timing vary by release.
 - **CC** or **C** opens a panel attached to the bottom bar. Switch tracks, change colour, size or delay, or drop a subtitle file on the video. Click the numeric values to reset them. Manual delay disables auto-sync for that player session until switched back on.
 - Reopen a saved title or resume the latest in-progress episode. Right-click a poster to remove progress or a bookmark.
@@ -47,13 +60,13 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 |---|---|
 | ![Episode controls with illustrative source entries](web/assets/episodes.webp) | ![Shelf subtitle and playback controls](web/assets/player.webp) |
 
-Screenshots are rendered from the app with a curated demo catalog and illustrative source entries. Film artwork belongs to its respective owners. The playback screenshot uses Shelf’s own title card.
+Mac screenshots are rendered from the app with a curated demo catalog and illustrative source entries. Film artwork belongs to its respective owners. The playback screenshot uses Shelf’s own title card.
 
 ## Speed and scope
 
 Shelf 0.6.0 opened a window in **347.5 ms** at the median of six launches on an Apple M2. Stremio 4.4.182 took **1108 ms** using Rosetta on the same Mac. In a separate local H.264 MP4 test, median playback startup fell from **666 ms** in Shelf 0.5 to **228 ms** in 0.6. The playback test excludes network buffering. [Read the methodology and limitations](BENCHMARKS.md).
 
-## Build and test
+## Build and test on Mac
 
 Use macOS on Apple silicon, Xcode command line tools, pkg-config and Go with automatic toolchain selection enabled. The Go module pins the toolchain version. The first build uses Python 3 with venv and pip to set up Meson and Ninja, downloads the archives in [media.lock](Tools/media.lock), verifies their SHA-256 digests and builds a cached libmpv dylib under `.build/media`. Subsequent builds reuse it until the recipe or lock file changes. The local playback tests also use the FFmpeg CLI with libx264.
 

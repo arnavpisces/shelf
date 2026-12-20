@@ -72,6 +72,7 @@ static void update(void *ptr) {
         @"config":@"no", @"terminal":@"no", @"osc":@"no", @"ytdl":@"no",
         @"load-scripts":@"no", @"autoload-files":@"no", @"access-references":@"no",
         @"input-default-bindings":@"no", @"osd-level":@"0", @"idle":@"yes",
+        @"volume-max":@"150", @"volume":@"100",
         @"vo":@"libmpv", @"hwdec":@"videotoolbox,videotoolbox-copy",
         @"cache":@"yes", @"cache-pause-wait":@"0.6", @"stream-buffer-size":@"64KiB",
         @"demuxer-seekable-cache":@"yes", @"demuxer-max-bytes":@"32MiB",

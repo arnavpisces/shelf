@@ -48,3 +48,9 @@ The starting point is the request for a new player from an already-running app. 
 These numbers isolate player startup. A torrent can overlap player startup with metadata lookup, and network time may dominate. There was no public swarm in this test. In a separate 12-open test alternating H.264 MP4 and HEVC MKV in the same process, the subsequent 11 starts took 98–117 ms. In a single additional 4K HEVC check, the MP4 and MKV seeks took 48 and 446 ms respectively. Codec, keyframe spacing, local cache and stream availability affect seek latency.
 
 To time a new build, run `./test.sh --play` and then `python3 Tests/benchmark.py` with absolute or relative paths to compatible local clips. The harness mutes audio, starts a fresh client per sample, renders real frames, verifies hardware decoding and seeks. Without arguments it tests the generated 1080p clip.
+
+## Android TV streaming preview
+
+On a OnePlus C00 with Android 11, the optimized 0.2.0 benchmark build played a generated 1080p H.264 MKV from one local peer. The [fixture](AndroidTV/tools/peer_test.py) uses a simulated provider and a private peer over ADB. The episode occupies the second file in a pack with a larger decoy. The test begins with a populated source list.
+
+In the final run, sending OK to observing the first frame took **2.52 s** including ADB and log polling. Media3 initialization to first frame accounted for 943 ms. The forward and backward seeks took 1,337 ms and 430 ms. One post-seek sample measured **85.5 MiB process PSS**. The test checked embedded captions and audio clock advancement with sound muted. These are single-run observations. Public discovery, network conditions and provider response times can change the result substantially. See the [earlier playback-only measurements](AndroidTV/README.md#measurements-on-the-c00-in-the-01-playback-preview).

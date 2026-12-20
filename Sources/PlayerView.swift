@@ -147,6 +147,7 @@ private struct CaptionPanel: View {
 struct PlayerView: View {
     @ObservedObject var player: PlayerSession
     @State private var cc = false
+    @State private var volumeOpen = false
     @State private var visible = true
     @State private var hide: Task<Void,Never>?
     @State private var keys: Any?
@@ -160,7 +161,8 @@ struct PlayerView: View {
         }
     }
     private func back() {
-        if cc { cc = false; reveal() }
+        if volumeOpen { volumeOpen = false; reveal() }
+        else if cc { cc = false; reveal() }
         else if window?.styleMask.contains(.fullScreen) == true { window?.toggleFullScreen(nil) }
         else { player.finish(nil) }
     }
@@ -171,19 +173,26 @@ struct PlayerView: View {
             if result == .OK, let url = panel.url { player.addSubtitle(url) }
         }
     }
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    func handle(_ event: NSEvent) -> NSEvent? {
         guard event.window === window, event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { return event }
         switch event.keyCode {
         case 53: back()
-        case 49: player.togglePause()
-        case 123,124: player.seek(event.keyCode == 123 ? -15 : 15,relative:true)
-        case 125,126: player.surface.send(["add","volume",event.keyCode == 125 ? "-5" : "5"])
+        case 49: if !event.isARepeat { player.togglePause() }
+        case 123,124: player.seek(event.keyCode == 123 ? -5 : 5,relative:true)
+        case 125,126:
+            if player.muted { player.set("mute","no") }
+            player.surface.send(["add","volume",event.keyCode == 125 ? "-5" : "5"])
         default:
-            switch event.charactersIgnoringModifiers {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "j": player.seek(-10,relative:true)
+            case "l": player.seek(10,relative:true)
+            case "k": if !event.isARepeat { player.togglePause() }
+            case let digit? where digit.count == 1 && digit.first?.isNumber == true:
+                if let n = Int(digit), player.duration > 0 { player.seek(player.duration * Double(n) / 10) }
             case "f": window?.toggleFullScreen(nil)
             case "q": player.finish(nil)
-            case "c": cc.toggle()
-            case "m": player.surface.send(["cycle","mute"])
+            case "c": volumeOpen = false; cc.toggle()
+            case "m": if !event.isARepeat { player.surface.send(["cycle","mute"]) }
             default: return event
             }
         }
@@ -205,8 +214,8 @@ struct PlayerView: View {
         }
         Menu("Volume · \(Int(player.volume))%") {
             Button(player.muted ? "Unmute" : "Mute") { player.surface.send(["cycle","mute"]) }
-            ForEach([25,50,75,100],id:\.self) { volume in
-                Button("\(volume)%") { player.set("volume",String(volume)); player.set("mute","no") }
+            ForEach([25,50,75,100,125,150],id:\.self) { volume in
+                Button("\(volume)%") { adjustVolume(Double(volume)) }
             }
         }
         if !player.chapters.isEmpty {
@@ -226,6 +235,34 @@ struct PlayerView: View {
                 .frame(width:40,height:40).contentShape(Rectangle())
         }.buttonStyle(.plain).help(label).accessibilityLabel(label)
     }
+    private func adjustVolume(_ value: Double) {
+        player.set("volume",String(min(150,max(0,value.rounded()))))
+        if player.muted { player.set("mute","no") }
+        reveal()
+    }
+    private var speaker: String {
+        if player.muted || player.volume == 0 { return "speaker.slash.fill" }
+        if player.volume <= 33 { return "speaker.wave.1.fill" }
+        return player.volume <= 66 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+    }
+    private var volumePanel: some View {
+        HStack(spacing:10) {
+            icon(speaker,player.muted ? "Unmute" : "Mute") {
+                player.surface.send(["cycle","mute"])
+                reveal()
+            }
+            Slider(value:Binding(get:{ player.volume },set:adjustVolume),in:0...150,step:1)
+                .tint(amber).frame(width:146).accessibilityLabel("Playback volume")
+                .accessibilityValue("\(Int(player.volume)) percent")
+            Button("\(Int(player.volume))%") { adjustVolume(100) }
+                .monospacedDigit().frame(width:46).buttonStyle(.plain)
+                .foregroundStyle(player.volume > 100 ? amber : Color.white)
+                .help("Reset to 100%").accessibilityLabel("Reset to 100 percent")
+        }
+        .padding(.horizontal,12).padding(.vertical,6)
+        .background(.black.opacity(0.9),in:RoundedRectangle(cornerRadius:14))
+        .overlay(RoundedRectangle(cornerRadius:14).stroke(.white.opacity(0.15)))
+    }
     private var controls: some View {
         VStack(spacing:0) {
             HStack(spacing:10) {
@@ -243,14 +280,19 @@ struct PlayerView: View {
                     icon(player.paused ? "play.fill" : "pause.fill",player.paused ? "Play" : "Pause",player.togglePause)
                     icon("goforward.15","Forward 15 seconds") { player.seek(15,relative:true) }
                     Spacer()
-                    icon("captions.bubble\(cc ? ".fill" : "")","Subtitles") { cc.toggle(); reveal() }
+                    icon(speaker,"Volume · \(Int(player.volume))%") {
+                        cc = false; volumeOpen.toggle(); reveal()
+                    }.foregroundStyle(volumeOpen ? amber : Color.white)
+                    icon("captions.bubble\(cc ? ".fill" : "")","Subtitles") { volumeOpen = false; cc.toggle(); reveal() }
                         .foregroundStyle(cc ? amber : Color.white)
                     icon(window?.styleMask.contains(.fullScreen) == true ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right","Full screen") { window?.toggleFullScreen(nil) }
                 }
             }.padding(.horizontal,26).padding(.bottom,16).padding(.top,42)
                 .background(LinearGradient(colors:[.clear,.black.opacity(0.86)],startPoint:.top,endPoint:.bottom))
                 .overlay(alignment:.bottomTrailing) {
-                    if cc {
+                    if volumeOpen {
+                        volumePanel.padding(.trailing,26).padding(.bottom,94)
+                    } else if cc {
                         CaptionPanel(player:player,dismiss:{ cc = false; reveal() },openFile:openFile)
                             .padding(.trailing,26).padding(.bottom,94)
                     }
@@ -263,7 +305,7 @@ struct PlayerView: View {
             Video(surface:player.surface).allowsHitTesting(false)
             Color.clear.contentShape(Rectangle())
                 .onTapGesture(count:2) { window?.toggleFullScreen(nil) }
-                .onTapGesture { player.togglePause(); reveal() }
+                .onTapGesture { if volumeOpen { volumeOpen = false } else { player.togglePause() }; reveal() }
                 .contextMenu { extras }
             if !player.status.isEmpty {
                 VStack(spacing:10) {
@@ -272,7 +314,7 @@ struct PlayerView: View {
                 }.padding(18).background(.black.opacity(0.65),in:RoundedRectangle(cornerRadius:14))
                     .allowsHitTesting(false)
             }
-            if visible || cc || player.paused || !player.status.isEmpty { controls }
+            if visible || volumeOpen || cc || player.paused || !player.status.isEmpty { controls }
         }
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .onContinuousHover { if case .active = $0 { reveal() } }

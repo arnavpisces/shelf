@@ -1,1 +1,2 @@
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
+-keep class io.shelf.tv.Peer { *; }

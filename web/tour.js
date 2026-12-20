@@ -19,19 +19,20 @@ preview.addEventListener('load', () => preview.classList.add('loaded'))
 preview.addEventListener('animationend', () => preview.classList.remove('loaded'))
 
 function showGuide(id) {
-  if (id === '#addons' || id === '#setup') document.querySelector(id).open = true
+  if (['#addons', '#setup', '#tv-install', '#tv-adb'].includes(id)) document.querySelector(id).open = true
 }
 showGuide(location.hash)
 window.addEventListener('hashchange', () => showGuide(location.hash))
-for (const link of document.querySelectorAll('a[href="#addons"], a[href="#setup"]')) {
+for (const link of document.querySelectorAll('a[href="#addons"], a[href="#setup"], a[href="#tv-install"], a[href="#tv-adb"]')) {
   link.addEventListener('click', () => showGuide(link.hash))
 }
 // Keep the native download link working even when scripts are disabled.
-for (const link of document.querySelectorAll('a[href$=".dmg"]')) {
+for (const link of document.querySelectorAll('a[href$=".dmg"], a[href$=".apk"]')) {
   link.addEventListener('click', event => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-    showGuide('#setup')
-    const guide = document.getElementById('setup')
+    const id = link.pathname.endsWith('.apk') ? '#tv-install' : '#setup'
+    showGuide(id)
+    const guide = document.querySelector(id)
     guide.querySelector('summary').focus({preventScroll: true})
     guide.scrollIntoView({block: 'start'})
   })

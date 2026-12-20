@@ -30,6 +30,9 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("progress", MODE_PRIVATE) }
     private val font by lazy { resources.getFont(R.font.instrument) }
     private val debug get() = BuildConfig.BUILD_TYPE != "release"
+    private val browser by lazy {
+        Browser(this,::browse,::enterLink) { uri,title,id,probe -> load(uri,title,probe,id) }
+    }
     private var session: Playback? = null
     private var source: Uri? = null
     private var key = ""
@@ -98,6 +101,12 @@ class MainActivity : Activity() {
 
     private fun launch(intent: Intent) {
         fromLibrary = false
+        browser.reset()
+        source = null
+        if (BuildConfig.BUILD_TYPE == "benchmark" && intent.action == "io.shelf.tv.FIXTURE") {
+            browser.probe(intent.getIntExtra("api",0),intent.getIntExtra("port",0))
+            return
+        }
         val uri = intent.data
         if (intent.action == Intent.ACTION_VIEW && uri != null && allowed(uri)) {
             val probe = debug && uri.host == "127.0.0.1" && intent.getBooleanExtra("probe",false)
@@ -126,14 +135,13 @@ class MainActivity : Activity() {
         setContentView(backdrop)
     }
 
-    private fun home(hint: String = "Play a video from your TV, USB drive or a direct link.") {
+    private fun home(hint: String = "") {
         source = null
         fromLibrary = false
         page = 0
-        page("Shelf",hint) {
-            addView(button("Browse videos") { browse() })
-            addView(button("Open video link") { enterLink() })
-        }
+        screen++
+        if(hint.isNotBlank()) Toast.makeText(this,hint,Toast.LENGTH_LONG).show()
+        browser.home()
     }
 
     private val videoPermission get() = if (Build.VERSION.SDK_INT >= 33)
@@ -218,11 +226,11 @@ class MainActivity : Activity() {
         input.requestFocus()
     }
 
-    private fun load(uri: Uri, title: String, probe: Boolean = false) {
+    private fun load(uri: Uri, title: String, probe: Boolean = false, identity: String = uri.toString()) {
         source = uri
         sourceTitle = title
         test = probe
-        key = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
+        key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
             .joinToString("") { "%02x".format(it) }
         lastPosition = if (test) 0 else prefs.getLong(key,0L)
         resume = true
@@ -322,7 +330,7 @@ class MainActivity : Activity() {
         stopPlayer(remember)
         source = null
         if (intent.action == Intent.ACTION_VIEW) finish()
-        else if (fromLibrary) browse() else home()
+        else if (fromLibrary) browse() else if (!browser.returnToList()) home()
     }
 
     private val hideLater = Runnable { if (session?.playing == true) hide() }
@@ -425,14 +433,20 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (session != null) leave()
         else if (page != 0) home()
-        else finish()
+        else if (!browser.back()) finish()
     }
     override fun onStart() {
         super.onStart()
+        browser.resume()
         if (source != null && session == null) startPlayer()
     }
     override fun onStop() {
         stopPlayer()
+        if (browser.stop()) source = null
         super.onStop()
+    }
+    override fun onDestroy() {
+        browser.close()
+        super.onDestroy()
     }
 }

@@ -243,3 +243,21 @@ footer p{font-size:15px}
   *{transition:none!important}
   .button:hover,.button:hover svg,.star:hover svg,.secondary:hover,.secondary:hover svg,.mini:hover{transform:none}
 }
+
+#android-tv{border-top:1px solid var(--line);background:radial-gradient(ellipse 48% 32% at 78% 29%,#743a2452,transparent)}
+#android-tv>.wrap{padding:clamp(58px,8vw,112px) 0}
+.tv-tour,.tv-guide{display:grid;grid-template-columns:38% minmax(0,1fr);gap:6%;align-items:center}
+.tv-tour h2{font-size:clamp(52px,6vw,86px);line-height:1}
+.tv-tour p:not(.requirements){font-size:clamp(16px,1.35vw,19px);line-height:1.6;color:var(--body);margin:24px 0}
+.tv-tour figure{margin:0;position:relative;border:5px solid #1c1b1e;border-radius:12px;box-shadow:0 0 0 1px #ffffff44,0 24px 62px #000a}
+.tv-tour img{width:100%;height:auto;display:block;border-radius:7px}
+.tv-tour figure:after{content:"";position:absolute;left:32%;width:36%;top:100%;height:23px;clip-path:polygon(32% 0,68% 0,71% 75%,100% 86%,100% 100%,0 100%,0 86%,29% 75%);background:linear-gradient(#17171b,#38373c 83%,#19191c)}
+.tv-guide{margin-top:clamp(58px,6vw,96px);align-items:start}
+.tv-guide h3{font-size:clamp(28px,3vw,42px);letter-spacing:-.05em}
+.tv-guide pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--accent);padding:12px 14px;background:#17171a;border-radius:9px;font-size:14px}
+.tv-guide .faq{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .tv-tour,.tv-guide{grid-template-columns:100%;gap:32px}
+  .tv-tour figure{order:-1;margin-bottom:18px}
+  .tv-tour p:not(.requirements){margin:16px 0 22px}
+}

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"syscall"
@@ -93,6 +94,11 @@ func client(dir string, offline bool, capacity int64) (*torrent.Client, func(), 
 	cfg.MinDialTimeout = 2 * time.Second
 	cfg.DialRateLimiter = rate.NewLimiter(24, 32)
 	cfg.MaxUnverifiedBytes = 128 << 20
+	if runtime.GOOS == "android" {
+		cfg.EstablishedConnsPerTorrent = 24
+		cfg.HalfOpenConnsPerTorrent = 12
+		cfg.MaxUnverifiedBytes = 16 << 20
+	}
 	if offline {
 		localOnly(cfg)
 	}
@@ -129,6 +135,12 @@ func pick(files []*torrent.File, idx *int) (*torrent.File, error) {
 }
 
 func run(ctx context.Context, s source, dir string, c *torrent.Client) error {
+	return stream(ctx, s, dir, c, pieceCapacity, 0, emit)
+}
+
+// A nonzero fixture port is supplied only by the local test harness.
+// Never accept a peer address or tracker list from a provider.
+func stream(ctx context.Context, s source, dir string, c *torrent.Client, capacity int64, fixture int, report func(string, ...any)) error {
 	hash, e := hex.DecodeString(s.InfoHash)
 	if e != nil || len(hash) != 20 {
 		return errors.New("Invalid torrent ID.")
@@ -136,7 +148,7 @@ func run(ctx context.Context, s source, dir string, c *torrent.Client) error {
 	if c == nil {
 		var closeClient func()
 		var err error
-		c, closeClient, err = client(dir, false, pieceCapacity)
+		c, closeClient, err = client(dir, fixture != 0, capacity)
 		if err != nil {
 			return errors.New("Could not start the torrent engine. Check disk space.")
 		}
@@ -149,8 +161,11 @@ func run(ctx context.Context, s source, dir string, c *torrent.Client) error {
 	if err != nil {
 		return errors.New("Invalid magnet.")
 	}
+	if fixture != 0 {
+		t.AddPeers([]torrent.PeerInfo{{Addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: fixture}}})
+	}
 	session, stop := context.WithCancel(ctx)
-	go stats(session, t)
+	go stats(session, t, report)
 	defer stop()
 	select {
 	case <-session.Done():
@@ -167,17 +182,17 @@ func run(ctx context.Context, s source, dir string, c *torrent.Client) error {
 		return errors.New("Empty video file. Choose another source.")
 	}
 	prime(f)
-	address, closeServer, err := serve(f, pieceCapacity)
+	address, closeServer, err := serve(f, capacity)
 	if err != nil {
 		return errors.New("Could not open a local playback port.")
 	}
 	defer closeServer()
-	emit("ready %s", address)
+	report("ready %s", address)
 	<-session.Done()
 	return nil
 }
 
-func stats(ctx context.Context, t *torrent.Torrent) {
+func stats(ctx context.Context, t *torrent.Torrent, report func(string, ...any)) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var prev int64
@@ -188,7 +203,7 @@ func stats(ctx context.Context, t *torrent.Torrent) {
 		case <-ticker.C:
 			st := t.Stats()
 			n := st.BytesReadData.Int64()
-			emit("stats %d %.2f", st.ActivePeers, float64(n-prev)/(1<<20))
+			report("stats %d %.2f", st.ActivePeers, float64(n-prev)/(1<<20))
 			prev = n
 		}
 	}
@@ -285,6 +300,9 @@ func prime(f *torrent.File) {
 // The data lives in the rolling on-disk store, not in a Go byte slice.
 func windowFor(length int64) torrent.ReadaheadFunc {
 	limit := min(int64(64<<20), max(int64(12<<20), length/80))
+	if runtime.GOOS == "android" {
+		limit = min(limit, 16<<20)
+	}
 	return func(r torrent.ReadaheadContext) int64 {
 		read := max(int64(0), r.CurrentPos-r.ContiguousReadStartPos)
 		switch {

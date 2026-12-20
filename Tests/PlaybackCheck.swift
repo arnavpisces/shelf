@@ -101,8 +101,36 @@ import SwiftUI
         show(p)
         try await loaded(p,t)
         try await wait("play") { p.position > 0.4 }
-        p.togglePause()
+        let view = PlayerView(player:p)
+        func key(_ code: UInt16, _ chars: String = "") throws {
+            guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],
+                timestamp:0,windowNumber:window.windowNumber,context:nil,characters:chars,
+                charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code),
+                view.handle(event) == nil else { throw Failure("Shortcut ignored") }
+        }
+        try key(49," ")
         try await wait("pause") { p.paused }
+        p.seek(2)
+        try await wait("shortcut origin") { abs(p.position-2)<0.2 }
+        try key(124)
+        try await wait("right arrow") { abs(p.position-7)<0.2 }
+        try key(123)
+        try await wait("left arrow") { abs(p.position-2)<0.2 }
+        try key(37,"l")
+        try await wait("forward") { abs(p.position-12)<0.2 }
+        try key(38,"j")
+        try await wait("back") { abs(p.position-2)<0.2 }
+        p.set("volume","100")
+        try await wait("normal volume") { p.volume == 100 }
+        try key(126)
+        try await wait("up arrow") { p.volume == 105 }
+        try key(125)
+        try await wait("down arrow") { p.volume == 100 }
+        try key(46,"m")
+        try await wait("mute key") { p.muted }
+        try key(46,"m")
+        try await wait("unmute key") { !p.muted }
+        print("Keyboard checks passed")
         p.seek(8)
         try await wait("paused seek") { abs(p.position-8)<0.2 }
         p.seek(-2,relative:true)
@@ -118,7 +146,14 @@ import SwiftUI
         p.setAuto(true)
         p.set("sid","no")
         p.set("speed","1.25")
+        p.set("mute","yes")
+        try await wait("mute") { p.muted }
+        p.set("volume","150")
+        try await wait("boost") { p.volume == 150 }
         p.set("volume","25")
+        try await wait("restore") { p.volume == 25 }
+        p.set("mute","no")
+        try await wait("unmute") { !p.muted }
         try await wait("controls") { p.sid == 0 && p.autoSync && p.speed == 1.25 && p.volume == 25 }
         p.togglePause()
         try await wait("unpause") { p.position > 7 }

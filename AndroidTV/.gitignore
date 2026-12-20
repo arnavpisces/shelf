@@ -7,3 +7,4 @@ build/
 *.apk
 *.iml
 .idea/
+__pycache__/

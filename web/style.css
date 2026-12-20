@@ -84,18 +84,21 @@ p strong,.faq a,.methods a{font-weight:500;color:#eee}
   background:radial-gradient(ellipse 12% 49% at 50% 57%,#ffe3b7,#ff702f 29%,#ff3c7f82 55%,#624dff38 72%,transparent 97%)}
 .speed{padding:58px 0 48px}
 .compare,.methods,.install,.tour{display:grid;grid-template-columns:1fr 1fr;column-gap:8%;align-items:center}
-.compare{margin-bottom:48px}
-.compare>div:first-child p{max-width:480px;font-size:17px;margin-top:25px}
+.compare{align-items:stretch;margin-bottom:38px}
+.chart{display:grid;grid-template-rows:auto 1fr repeat(4,auto)}
+.chart h2{font-size:clamp(36px,3.75vw,54px)}
+.chart p{font-size:17px;margin:15px 0 30px}
 .row{justify-content:space-between;align-items:baseline;gap:10px}
 .row strong{font-weight:500;font-size:18px}
 .row strong span{font-size:14px;font-weight:400;color:var(--body);margin-left:6px}
 .row>span{font:37px/1 var(--serif);letter-spacing:-.01em}
 .track{background:#26262a;height:10px;margin:12px 0 27px;border-radius:5px;overflow:hidden}
 .bar{height:100%;background:#73737c;border-radius:5px;transform-origin:left}
-.shelf{background:linear-gradient(90deg,#f66842,#ffcd80);width:34.23%}
-.launch .shelf{width:31.36%}
-.launch{border-top:1px solid var(--line);padding-top:clamp(32px,4vw,56px)}
-.chart p{font-size:15px}
+/* Both charts share a scale with the longest measured time at 100%. */
+.bar.current{background:linear-gradient(90deg,#f66842,#ffcd80);width:31.36%}
+.chart+.chart .current{width:20.58%}
+.bar.previous{width:60.11%}
+.track:last-child{margin-bottom:0}
 details,.choices button{border-top:1px solid var(--line)}
 summary,.choices button{list-style:none;display:flex;justify-content:space-between;gap:20px;padding:22px 0;font-weight:500;align-items:center}
 summary::-webkit-details-marker{display:none}
@@ -105,6 +108,9 @@ summary:after,.choices button:after{
 }
 details[open] summary:after,.choices button[aria-pressed=true]:after{background-size:100% 1.5px,0 0}
 .methods{align-items:start}
+.methods .machine,.methods .results{grid-column:1/-1}
+.methods .machine{line-height:1.8}
+.methods a{white-space:nowrap}
 details p{padding-bottom:19px}
 .features{padding:clamp(68px,6.5vw,102px) 0 clamp(92px,9vw,140px)}
 .features h2{margin-bottom:54px}
@@ -175,7 +181,10 @@ footer p{font-size:15px}
   .light i:first-child{bottom:5%}
   .speed,.features,.install{padding:50px 0}
   .speed{padding-top:30px}
-  .compare{margin-bottom:28px}
+  .compare{margin-bottom:32px;gap:46px}
+  .chart h2{font-size:clamp(33px,8.9vw,44px)}
+  .chart p{font-size:16px;margin:10px 0 19px}
+  .track{margin:9px 0 19px;height:8px}
   h2{font-size:clamp(39px,9.6vw,56px)}
   .row>span{font-size:33px}
   .methods{gap:0}

@@ -1,6 +1,6 @@
 # Shelf and Stremio on one M2 Mac
 
-Shelf 0.6.0 registered a main window in **347.5 ms** at the median and Stremio in **1108 ms**. That is 68.6% less time on the tested configurations. See [embedded playback](#embedded-playback) for the separate video tests.
+Shelf 0.6.0 registered a main window in **347.5 ms** at the median and Stremio in **1108 ms**. That is 68.6% less time on the tested configurations. The website rounds the median to 348 ms. See [embedded playback](#embedded-playback) for the separate video tests.
 
 | Pair | First app | Shelf 0.6.0 (ms) | Stremio 4.4.182 (ms) |
 |---|---|---:|---:|
@@ -14,7 +14,7 @@ Shelf 0.6.0 registered a main window in **347.5 ms** at the median and Stremio i
 
 ## Method and limits
 
-- Apple M2, macOS 27.2.1. Shelf ran natively on arm64. The installed Stremio executable ran under Rosetta on x86_64 code. This compares these specific builds.
+- MacBook Air with Apple M2, 8-core CPU (4 performance and 4 efficiency cores), 10-core GPU, 16 GB unified memory, internal Apple SSD (500.28 GB reported by macOS) and macOS 27.2.1. Shelf ran natively on arm64. The installed Stremio executable ran under Rosetta on x86_64 code. This compares these specific builds.
 - Each launch requested a new process. An existing Stremio session remained open throughout. Both apps used normal local profiles. No caches were flushed. One warm-up pair (Shelf 419 ms, Stremio 3941 ms) was excluded.
 - The [Swift harness](Tools/Launch.swift) starts a monotonic timer immediately before asking NSWorkspace to launch the app. It polls the window list about every 10 ms for a new normal, layer-zero window at least 600 × 400 points belonging to that process. Background windows count. The primary metric is the first such registration. The workspace callback time is logged separately.
 - This measures the app shell only. It does not measure when the first poster appears, search results arrive, the first frame plays or how quickly a public torrent downloads. Machine load, network conditions, app versions, preexisting processes and CPU translation can affect results. This small sample does not isolate which choices caused the difference.

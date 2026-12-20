@@ -23,9 +23,9 @@
 
 | Episodes and source selection | Playback and subtitles |
 |---|---|
-| ![Episode controls with illustrative source entries](web/assets/episodes.webp) | ![Shelf subtitle settings during Big Buck Bunny](web/assets/player.webp) |
+| ![Episode controls with illustrative source entries](web/assets/episodes.webp) | ![Shelf subtitle and playback controls](web/assets/player.webp) |
 
-Screenshots are rendered from the app with a curated demo catalog and illustrative source entries. Film artwork belongs to its respective owners. Player still from *Big Buck Bunny*, © 2008 [Blender Foundation](https://peach.blender.org/about/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shown with Shelf controls.
+Screenshots are rendered from the app with a curated demo catalog and illustrative source entries. Film artwork belongs to its respective owners. The playback screenshot uses Shelf’s own title card.
 
 ## Speed and scope
 
@@ -54,6 +54,6 @@ Use macOS on Apple silicon, Xcode command line tools and Go with automatic toolc
 ./release.sh                       # local compressed DMG and SHA-256 in .build/
 ~~~
 
-Run `python3 Tools/notices.py` after dependency changes. `Tools/capture.sh` renders the first two screenshots and requires `cwebp`. Run `Tools/player-capture.sh /absolute/path/to/movie.mov 72` with the [720p Blender movie](https://peach.blender.org/download/) to capture the playback panel. The static site is in `web/` and needs no build step.
+Run `python3 Tools/notices.py` after dependency changes. `Tools/capture.sh` renders the first two screenshots and requires `cwebp`. Run `Tools/brand.sh` with Chrome, ffmpeg and cwebp to render the social card and playback panel. The static site is in `web/` and needs no build step.
 
 [Third-party notices](Notices/) · [Instrument Serif license](web/assets/OFL.txt)

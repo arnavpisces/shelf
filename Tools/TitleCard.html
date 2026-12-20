@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Shelf title card</title>
+<style>
+@font-face{font-family:Instrument;src:url(../web/assets/InstrumentSerif-Regular.ttf)}
+@font-face{font-family:Instrument;font-style:italic;src:url(../web/assets/InstrumentSerif-Italic.ttf)}
+body{margin:0;color:#fff9ef;background:#1b100d;font-family:Instrument,serif}
+main{overflow:hidden;height:100vh;position:relative;isolation:isolate;background:radial-gradient(ellipse 77% 100% at 20% 115%,#692612,transparent 75%),linear-gradient(120deg,#180d0a 23%,#3c1c13 57%,#ef6d20)}
+i{position:absolute;inset:-80% -34% -55% 59%;background:radial-gradient(ellipse at 18% 67%,#ffdb8b 5%,#ff7c28 28%,#b22f09 49%,#280c09 75%);transform:rotate(27deg);border-radius:15%;box-shadow:-6vw -4vw 13vw #fa4e0b82;z-index:-3}
+i+i{inset:-80% -45% -55% 70%;background:radial-gradient(ellipse at 4% 48%,#ffb44e,#e64b15 32%,#84200f 53%,#240e0c 74%);box-shadow:-3vw -3vw 8vw #28060091;z-index:-2}
+i+i+i{inset:-80% -56% -55% 81%;background:radial-gradient(ellipse at 10% 65%,#ff8432,#a2240c 28%,#1b0b0a 58%);z-index:-1}
+main:after{position:absolute;content:"";inset:0;background:url(../web/assets/grain.svg);opacity:.26}
+div{display:flex;align-items:center;gap:1vw;font-size:5.2vw;letter-spacing:-.15vw}
+img{width:4.5vw;box-shadow:0 0 0 1px #fff3;border-radius:27%}
+section{position:absolute;top:48%;left:7.5%;transform:translateY(-50%)}
+h1{margin:3.5vw 0 0;font-weight:400;font-size:11vw;letter-spacing:-.4vw;line-height:.93}
+em{color:#ffc480}
+@media(max-aspect-ratio: 1.8){section{top:39%}h1{font-size:9vw}}
+@media(min-aspect-ratio:1.81){i{translate:6vw 0}h1{font-size:10.6vw}}
+</style>
+<main><i></i><i></i><i></i><section>
+<div><img src="../web/assets/mark.svg" alt="">Shelf</div>
+<h1>Pick a movie.<br><em>Press play.</em></h1>
+</section></main>
+</html>

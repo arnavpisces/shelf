@@ -30,6 +30,7 @@ em{font-weight:normal;color:var(--accent)}
 p{color:var(--body)}
 .intro p{max-width:min(89%,380px);font-size:clamp(17px,1.33vw,20px);line-height:1.48;letter-spacing:-.02em}
 .button{background:var(--ink);color:white;width:fit-content;gap:12px;font-size:16px;letter-spacing:-.01em;font-weight:550;border-radius:40px;padding:16px 24px;margin-top:30px;transition:background .18s}
+.button span{font-size:12px;font-weight:500;letter-spacing:.01em;padding-left:12px;border-left:1px solid #ffffff65;color:#fff7e8;white-space:nowrap}
 .button:hover{color:white;background:var(--accent)}
 .button svg{width:21px;height:21px}
 .fine{margin-top:15px;font-size:12px;line-height:1.65;color:var(--body)}
@@ -81,7 +82,12 @@ h3{font-size:clamp(30px,2.6vw,39px);letter-spacing:-.03em;line-height:1.1;margin
 .install h2{margin-top:18px}
 footer{padding:45px 0;flex-wrap:wrap;row-gap:26px}
 footer .brand{font-size:32px}
-footer small{border-top:1px solid var(--line);width:100%;padding-top:20px;font-size:12px;color:var(--body)}
+footer small{font-size:13px;color:var(--body)}
+@media(min-width:761px) and (max-width:1024px),(max-width:360px){
+.button{padding:14px 15px;gap:8px;font-size:14px}
+.button span{padding-left:8px;font-size:11px}
+.button svg{width:17px}
+}
 @media(max-width:980px){
 .hero{grid-template-columns:40% 60%}
 h1{font-size:8vw}

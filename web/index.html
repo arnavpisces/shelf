@@ -7,7 +7,7 @@
 <meta name="description" content="A small, native Apple silicon app for movies and TV. Find a title, pick a stream and press play. See measured launch times against Stremio.">
 <meta name="theme-color" content="#faf7ef">
 <meta property="og:title" content="Shelf — Pick a movie. Press play.">
-<meta property="og:description" content="Native movie and TV playback for Apple silicon. A 6.7 MB download, with the source on GitHub.">
+<meta property="og:description" content="Native movie and TV playback for Apple silicon. 6.7 MB DMG plus a one-time 48.8 MB player download.">
 <meta property="og:image" content="https://getshelf-mac.pages.dev/assets/discover.webp">
 <link rel="canonical" href="https://getshelf-mac.pages.dev/">
 <link rel="icon" href="assets/mark.svg">
@@ -25,8 +25,8 @@
 <div class="eyebrow"><i></i> Shelf 0.4.0 &nbsp; / &nbsp; macOS</div>
 <h1>Pick a movie.<br><em>Press play.</em></h1>
 <p>A fast, native Mac player for movies and TV. Find a title, choose a stream, and get straight to the good part.</p>
-<a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.4.0/Shelf-0.4.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg> Download for Mac</a>
-<div class="fine">Apple silicon · macOS 15+ · 6.7 MB DMG<br>First launch adds a 48.8 MB player download. <a href="#install">Setup</a></div>
+<a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.4.0/Shelf-0.4.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg> Download for Mac <span>6.7 MB DMG</span></a>
+<div class="fine">Apple silicon · macOS 15+<br>First launch adds a 48.8 MB player download. <a href="#install">Setup</a></div>
 </div>
 <div class="cinema">
 <div class="frame"><div class="chrome"><b></b><b></b><b></b></div><img fetchpriority="high" width="2240" height="1544" src="assets/discover.webp" alt="Shelf Discover showing a movie spotlight, Local to Global slider and a row of film posters"></div>
@@ -70,16 +70,15 @@
 <section id="install" class="wrap"><div class="install">
 <div><div class="eyebrow">Shelf 0.4.0 &nbsp; / &nbsp; Apple silicon</div>
 <h2>Ready when<br><em>you are.</em></h2>
-<a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.4.0/Shelf-0.4.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg> Download for Mac</a>
-<div class="fine"><a href="https://github.com/arnavpisces/shelf/releases/tag/v0.4.0">Release notes &amp; SHA-256 ↗</a></div></div>
+<a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.4.0/Shelf-0.4.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg> Download for Mac <span>6.7 MB DMG</span></a>
+<div class="fine"><a href="https://github.com/arnavpisces/shelf/releases/tag/v0.4.0">Release notes &amp; SHA-256 ↗</a> · <a href="https://github.com/arnavpisces/shelf/issues">Report an issue ↗</a></div></div>
 <div class="faq">
 <details open><summary>How do I install Shelf?</summary><p>On macOS 15 or later, open the 6.7 MB DMG and drag Shelf into Applications. This preview is ad hoc signed and hasn’t been Apple-notarized. Check the checksum and review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> if macOS blocks it.</p><p>On first launch Shelf downloads mpv 0.42.0 from GitHub (48.8 MB) and verifies the archive. You can browse during setup.</p></details>
 <details><summary>What’s deliberately left out?</summary><p>Shelf focuses on finding and watching films and TV on one Mac. It has no account sync, general add-on marketplace, live TV guide or subtitle search service. It supports Torrentio, embedded subtitles and subtitle files you drop onto the video.</p></details>
 <details><summary>What happens when I stream?</summary><p>Shelf provides a player, not a content library. Use sources you have permission to watch. Catalog, artwork and source requests reach external providers. A source list may start general peer discovery. Only your selection joins a specific torrent swarm, where peers and trackers can see your IP address. Availability and speed vary.</p></details>
+<details><summary>Screenshot credits</summary><p>Demo artwork belongs to its respective owners. The player screenshot shows <a href="https://peach.blender.org/about/">Big Buck Bunny</a>, © 2008 Blender Foundation, with Shelf controls overlaid. <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</p></details>
 </div></div></section></main>
 <footer class="wrap"><a class="brand" href="#top"><img width="28" height="28" alt="" src="assets/mark.svg">Shelf</a>
-<a href="https://github.com/arnavpisces/shelf">Source on GitHub ↗</a>
-<a href="https://github.com/arnavpisces/shelf/issues">Report an issue ↗</a>
-<small>Independent project by <a href="https://github.com/arnavpisces">Arnav</a>. Unaffiliated with Stremio, Torrentio or IMDb. Demo artwork belongs to its respective owners. Player still © 2008 Blender Foundation, <a href="https://peach.blender.org/about/">Big Buck Bunny</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</small></footer>
+<small>Independent project. No affiliation with Stremio or any other provider.</small></footer>
 <script src="tour.js"></script>
 </body></html>

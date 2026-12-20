@@ -85,6 +85,7 @@ struct Episode: Decodable {
 struct Stream: Codable {
     let name, title, description, infoHash, url: String?
     let fileIdx: Int?
+    var addonName: String?
     var label: String { description ?? title ?? "Video" }
     var quality: String { name?.components(separatedBy: .newlines).last ?? "Auto" }
     var releaseName: String {
@@ -121,7 +122,7 @@ struct Stream: Codable {
         guard let text = label.components(separatedBy: "👤").dropFirst().first else { return -1 }
         return Int(text.trimmingCharacters(in: .whitespaces).prefix(while: { $0.isNumber })) ?? -1
     }
-    // Torrentio reports file sizes in the second line of its display title.
+    // Some add-ons report file sizes in the second line of their display title.
     var megabytes: Double? {
         guard let detail = label.components(separatedBy:"💾").dropFirst().first else { return nil }
         let parts = detail.split(whereSeparator: { $0.isWhitespace })
@@ -144,7 +145,9 @@ struct Stream: Codable {
     }
     var playable: Bool {
         if let hash = infoHash { return hash.count == 40 && hash.allSatisfy(\.isHexDigit) && (fileIdx ?? 0) >= 0 }
-        return url?.hasPrefix("https://") == true
+        guard let url, let u = URL(string:url), u.scheme == "https", u.host?.isEmpty == false,
+              u.user == nil, u.password == nil else { return false }
+        return true
     }
 }
 
@@ -154,7 +157,6 @@ struct Failure: LocalizedError {
 }
 
 enum API {
-    static let provider = "https://torrentio.strem.fun"
     static let catalog = "https://v3-cinemeta.strem.io"
     static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -164,17 +166,6 @@ enum API {
         config.timeoutIntervalForResource = 25
         return URLSession(configuration: config)
     }()
-    static func endpoint(_ text: String) throws -> String {
-        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "stremio://", with: "https://")
-        if link.isEmpty { return provider }
-        guard let u = URL(string: link), u.scheme == "https", u.host == "torrentio.strem.fun",
-              u.user == nil, u.password == nil, u.port == nil, u.query == nil, u.fragment == nil,
-              u.absoluteString.hasSuffix("/manifest.json") else {
-            throw Failure("Paste a Torrentio install link ending in /manifest.json.")
-        }
-        return String(u.absoluteString.dropLast("/manifest.json".count))
-    }
     static func fetch<T: Decodable>(_ path: String, _ type: T.Type) async throws -> T {
         guard let url = URL(string: path) else { throw Failure("Invalid request.") }
         let (data,response) = try await session.data(from: url)
@@ -197,7 +188,6 @@ enum API {
         return try await fetch("\(catalog)/meta/\(kind)/\(id).json", Detail.self).meta
     }
     private static let recentSeries = LookupCache<SeriesDetails>()
-    private static let recentStreams = LookupCache<[Stream]>()
     static func episodes(_ id: String, fresh: Bool = false) async throws -> [Episode] {
         let result = try await seriesDetails(id,fresh:fresh)
         if result.episodes.isEmpty { throw Failure("No released episodes found.") }
@@ -234,20 +224,9 @@ enum API {
         await recentSeries.put(result,for:id)
         return result
     }
-    static func streams(_ id: String, base: String, kind: String = "movie", fresh: Bool = false) async throws -> [Stream] {
-        struct Results: Decodable { let streams: [Stream] }
-        let link = "\(base)/stream/\(kind)/\(id).json"
-        if !fresh, base == provider, let cached = await recentStreams.get(link) { return cached }
-        let choices = try await fetch(link, Results.self).streams.filter(\.playable)
-        // Custom providers and potentially signed HTTPS URLs are always fetched live.
-        if base == provider && !choices.isEmpty && choices.allSatisfy({ $0.url == nil }) {
-            await recentStreams.put(choices,for:link)
-        }
-        return choices
-    }
 }
 
-private actor LookupCache<Value: Sendable> {
+actor LookupCache<Value: Sendable> {
     private var entries: [String:(ContinuousClock.Instant,Value)] = [:]
     func get(_ key: String) -> Value? {
         guard let (date, value) = entries[key], date.duration(to:.now) < .seconds(90) else { return nil }

@@ -38,13 +38,5 @@ import Foundation
         show.episode = episodes.first?.index
         print(show.playbackTitle,show.streamID,episodes.count)
         precondition(show.streamID == "tt6473300:1:1")
-        let start = ContinuousClock.now
-        let streams = try await API.streams(show.streamID,base:API.provider,kind:"series")
-        let first = start.duration(to:.now)
-        let warm = ContinuousClock.now
-        let again = try await API.streams(show.streamID,base:API.provider,kind:"series")
-        print(streams.count,"episode sources",first,"repeat",warm.duration(to:.now))
-        precondition(again.count == streams.count)
-        precondition(!streams.isEmpty)
     }
 }

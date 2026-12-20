@@ -69,7 +69,10 @@ struct Details: View {
     @EnvironmentObject var playback: Playback
     @Environment(\.dismiss) var dismiss
     let movie: Movie
-    let base: String
+    @ObservedObject var addons: AddonStore
+    @State private var settings = false
+    @State private var failures: [String] = []
+    @State private var pending = 0
     @State private var detail: Movie?
     @State private var expanded = false
     @State private var streams: [Stream] = []
@@ -117,25 +120,50 @@ struct Details: View {
 
     private var sourceToolbar: some View {
         HStack(spacing:10) {
-            Text("Torrentio").font(.system(size:16,weight:.semibold))
+            Button { settings = true } label: {
+                Label("Add-ons",systemImage:"puzzlepiece.extension").font(.system(size:14,weight:.semibold))
+            }.buttonStyle(.plain).foregroundStyle(amber).help("Manage stream add-ons")
             if !loading {
                 let count = results.count
                 Text(count == 1 ? "1 source" : "\(count) sources")
                     .font(.system(size:12)).foregroundStyle(muted).monospacedDigit()
+            }
+            if pending > 0 { ProgressView().controlSize(.small) }
+            if !failures.isEmpty {
+                Button { retry += 1 } label: { Image(systemName:"exclamationmark.arrow.triangle.2.circlepath") }
+                    .buttonStyle(.plain).foregroundStyle(amber)
+                    .help("Retry unavailable add-ons: " + failures.joined(separator:", "))
             }
             Spacer()
             let qualities = Set(streams.map(\.quality)).filter { !$0.isEmpty }.sorted()
             DetailMenu(title:"Quality",selection:$quality,
                        options:[("","All qualities")] + qualities.map { ($0,$0) }).frame(width:128)
             DetailMenu(title:"Order",selection:$order,
-                       options:["Fast start","Most seeders","Provider order"].map { ($0,$0) }).frame(width:144)
+                       options:["Fast start","Most seeders","Add-on order"].map { ($0,$0) }).frame(width:144)
                 .help("Fast start favors smaller files with more reported seeders. Actual speeds depend on connected peers.")
         }
     }
 
-    func fetchStreams() async {
+    private func present(_ choices: [Stream], for id: String) {
+        streams = choices
+        fast = choices.map { ($0,$0.startupScore) }.sorted { $0.1 > $1.1 }.map { $0.0 }
+        seeded = choices.map { ($0,$0.seeders) }.sorted { $0.1 > $1.1 }.map { $0.0 }
+        loadedID = id
+        loading = false
+    }
+
+    private struct Request: Hashable {
+        let id: String
+        let retry: Int
+        let enabled: [UUID]
+    }
+    private var request: Request {
+        Request(id:target.streamID,retry:retry,enabled:addons.items.filter(\.enabled).map(\.id))
+    }
+
+    private func fetchStreams() async {
         loading = true; error = nil; quality = ""; resume = true
-        streams = []; fast = []; seeded = []
+        streams = []; fast = []; seeded = []; failures = []; pending = 0
         do {
             if movie.kind == "series" && episodes.isEmpty {
                 let series = try await API.seriesDetails(movie.id,fresh:retry > 0)
@@ -148,27 +176,55 @@ struct Details: View {
                 episodes = all
                 season = initial.season!
                 number = initial.index
-                return // Changing the episode starts the source request.
+                return
             }
             let id = target.streamID
             #if CAPTURE
-            let choices = Capture.demoSources
+            present(Capture.demoSources,for:id)
             #else
-            let choices = try await API.streams(id,base:base,kind:movie.kind,fresh:retry > 0)
-            #endif
-            try Task.checkCancellation()
-            streams = choices
-            fast = choices.map { ($0,$0.startupScore) }.sorted { $0.1 > $1.1 }.map { $0.0 }
-            seeded = choices.map { ($0,$0.seeders) }.sorted { $0.1 > $1.1 }.map { $0.0 }
-            loadedID = id
-            #if !CAPTURE
-            if choices.contains(where:{ $0.infoHash != nil }) { playback.prepare() }
+            let kind = movie.kind, fresh = retry > 0
+            let providers = addons.items.filter { $0.accepts(kind,id) }
+            if providers.isEmpty {
+                playback.discardPrepared()
+                if addons.readError { error = "Couldn’t read saved add-ons." }
+                else if addons.items.isEmpty { error = "Add a stream add-on to find sources for this title." }
+                else if !addons.items.contains(where: \.enabled) { error = "Enable a stream add-on to see sources." }
+                else { error = "No enabled add-on supports this title." }
+                present([],for:id)
+                return
+            }
+            pending = providers.count
+            // Show the first usable results without waiting for the slowest server.
+            // Preserve installation order when the user chooses add-on order.
+            await withTaskGroup(of:(Int,[Stream]?).self) { group in
+                for (i,addon) in providers.enumerated() {
+                    group.addTask {
+                        (i,try? await AddonAPI.streams(id,kind:kind,addon:addon,fresh:fresh))
+                    }
+                }
+                var batches = Array(repeating:[Stream](),count:providers.count)
+                for await (index,rows) in group {
+                    guard !Task.isCancelled else { return }
+                    pending -= 1
+                    if let rows { batches[index] = rows }
+                    else { failures.append(providers[index].name) }
+                    var seen = Set<String>()
+                    let choices = batches.flatMap { $0 }.filter { source in
+                        let key = source.infoHash.map { $0.lowercased() + ":" + String(source.fileIdx ?? -1) } ?? source.url ?? ""
+                        return seen.insert(key).inserted
+                    }
+                    if !choices.isEmpty || pending == 0 {
+                        present(choices,for:id)
+                        if choices.contains(where:{ $0.infoHash != nil }) { playback.prepare() }
+                    }
+                }
+            }
             #endif
         } catch {
-            if Task.isCancelled { return }
+            guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
+            loading = false
         }
-        loading = false
     }
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
@@ -207,8 +263,15 @@ struct Details: View {
                 ProgressView(movie.kind == "series" && episodes.isEmpty ? "Finding episodes…" : "Finding streams…").frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if results.isEmpty {
                 VStack(spacing:16) {
-                    Text(error ?? "No playable streams found for this title.")
-                    Button("Try again") { retry += 1 }.buttonStyle(Pill())
+                    Text(error ?? (failures.isEmpty ? "No playable streams found for this title." : "Couldn’t reach " + failures.joined(separator:", ") + "."))
+                        .lineLimit(2).multilineTextAlignment(.center)
+                    HStack {
+                        if !addons.items.isEmpty || (movie.kind == "series" && episodes.isEmpty) {
+                            Button("Try again") { retry += 1 }.buttonStyle(Pill())
+                        }
+                        Button(addons.items.isEmpty ? "Add a stream add-on" : "Manage add-ons") { settings = true }
+                            .buttonStyle(Pill(primary:true))
+                    }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView {
@@ -225,11 +288,15 @@ struct Details: View {
                     }
                 }.id("\(loadedID)-\(quality)-\(order)")
             }
-            Text(playback.installMessage ?? "Peer discovery starts here. You join a swarm and share your IP with its peers only when you select a torrent.")
-                .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
-                .padding(.top,14)
+            if let message = playback.installMessage {
+                Text(message).font(.callout).foregroundStyle(muted).padding(.top,12)
+            } else if streams.contains(where:{ $0.infoHash != nil }) {
+                Text("Peer discovery may reveal your IP. Selecting a torrent shares your IP and the torrent ID with peers and trackers.")
+                    .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true).padding(.top,12)
+            }
         }.padding(.horizontal,24).padding(.top,24).padding(.bottom,18).frame(width:735,height:605).background(ink)
-        .task(id:"\(retry)-\(target.streamID)") { await fetchStreams() }
+        .sheet(isPresented:$settings) { AddonSettings(store:addons) }
+        .task(id:request) { await fetchStreams() }
         .onDisappear { playback.discardPrepared() }.task {
             // Old bookmarks can predate credits. Never delay the source list for them.
             if movie.kind == "movie", movie.needsSynopsis || movie.cast?.isEmpty != false,
@@ -304,7 +371,7 @@ struct SourceRow: View {
             VStack(alignment:.leading,spacing:5) {
                 Text(source.releaseName).font(.system(size:13,weight:.medium))
                     .lineLimit(1).truncationMode(.middle)
-                Text(source.summary).font(.system(size:11.5)).foregroundStyle(muted).lineLimit(1)
+                Text((source.addonName.map { $0 + "   ·   " } ?? "") + source.summary).font(.system(size:11.5)).foregroundStyle(muted).lineLimit(1)
             }.frame(maxWidth:.infinity,alignment:.leading)
             if let rate {
                 Text(rate).font(.system(size:11.5).monospacedDigit()).foregroundStyle(muted)
@@ -317,32 +384,5 @@ struct SourceRow: View {
             .background(.white.opacity(hover ? 0.12 : 0.06),in:RoundedRectangle(cornerRadius:10))
             .contentShape(Rectangle()).onHover { hover = $0 }.help(source.label)
             .accessibilityHint(source.label)
-    }
-}
-
-struct ProviderSettings: View {
-    @Environment(\.dismiss) var dismiss
-    @Binding var base: String
-    @State private var link = ""
-    @State private var error = ""
-    var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            Text("Torrentio").font(.title.bold())
-            Text(base == API.provider ? "Using the default Torrentio configuration." : "Using your custom configuration for this session.")
-            Text("To filter by providers, language or quality, paste the Install link from Torrentio. Custom links are kept in memory until you quit. Playback opens in the mpv player.")
-                .foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
-            Link("Configure Torrentio ↗",destination:URL(string:API.provider + "/configure")!).foregroundStyle(amber)
-            SecureField("Paste manifest link",text:$link).textFieldStyle(.roundedBorder)
-            if !error.isEmpty { Text(error).foregroundStyle(.orange) }
-            HStack {
-                Button("Use defaults") { base = API.provider; dismiss() }
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Apply") {
-                    do { base = try API.endpoint(link); dismiss() }
-                    catch { self.error = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction).disabled(link.isEmpty)
-            }
-        }.padding(26).frame(width:465).background(ink)
     }
 }

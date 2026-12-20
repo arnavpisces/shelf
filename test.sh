@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p .build
+swiftc Sources/Network.swift Sources/Addons.swift Tests/AddonCheck.swift -o .build/addon-check
+.build/addon-check
 swiftc Sources/Network.swift Tests/TitleCheck.swift -o .build/title-check
 .build/title-check
 (cd Engine && go vet ./... && go test -count=1 -timeout 45s ./...)

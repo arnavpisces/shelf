@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shelf — A native movie and TV player for Mac</title>
-<meta name="description" content="Discover films, follow series and resume playback with Shelf, a native player for Apple silicon. Local watch history, automatic subtitle timing and a 6.7 MB installer.">
-<meta name="theme-color" content="#faf7ef">
+<meta name="description" content="Discover films, follow series and resume playback with Shelf, a native player for Apple silicon. Local watch history, automatic subtitle timing and a 6.8 MB installer.">
+<meta name="theme-color" content="#0b0b0d">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://getshelf-mac.pages.dev/">
 <meta property="og:title" content="Shelf — A native movie and TV player for Mac">
@@ -29,19 +29,25 @@
 <header class="wrap">
   <a class="brand" href="#top"><img width="36" height="36" src="assets/mark.svg" alt="">Shelf</a>
   <nav aria-label="Main">
-    <a href="#speed">Performance</a><a href="#features">Features</a><a href="#install">Download</a>
+    <div class="links"><a href="#features">Features</a><a href="#speed">Performance</a><a href="#addons">Add-ons</a></div>
     <a class="star" href="https://github.com/arnavpisces/shelf" target="_blank" rel="noopener" title="Open Shelf on GitHub to star the repository"><svg aria-hidden="true"><use href="#star"/></svg>Star on GitHub</a>
+    <a class="mini" href="#install">Download</a>
   </nav>
 </header>
 <main>
-<section class="hero wrap">
+<section class="hero">
   <div class="intro">
-    <h1>Pick a movie.<br><em>Press play.</em></h1>
-    <p>Shelf is a native Mac player for movies and TV. Discover your next film, follow a series and pick up where you left off. No account required.</p>
-    <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.4.0/Shelf-0.4.0-arm64.dmg">Download for Mac<span><svg aria-hidden="true"><use href="#download"/></svg></span></a>
-    <p class="requirements"><strong>6.7 MB DMG</strong> · Apple silicon · macOS 15+<br>One-time player download of 48.8 MB.</p>
+    <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h1>Pick a movie. <em>Press play.</em></h1>
+    <p>Shelf is a native Mac player for movies and TV. Discover titles, bring your own stream add-ons and pick up where you left off.</p>
+    <div class="actions">
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.5.0/Shelf-0.5.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <a class="secondary" href="#addons">Set up add-ons<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></svg></a>
+    </div>
+    <p class="requirements"><strong>6.8 MB DMG</strong> · Apple silicon · macOS 15+<br>One-time player download of 48.8 MB</p>
   </div>
   <div class="cinema">
+    <div class="light" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="frame">
       <div class="chrome"><b></b><b></b><b></b></div>
       <img fetchpriority="high" width="2240" height="1544" src="assets/discover.webp" alt="Shelf Discover with a featured movie, a Local to Global slider and a row of recommendations">
@@ -52,12 +58,12 @@
   <div class="wrap">
     <div class="compare">
       <div>
-        <h2>Shelf opened in<br><em>293 milliseconds.</em></h2>
-        <p>Shelf’s median time to open a window was <strong>65% shorter</strong> than Stremio’s across six launches each on an Apple M2. Shelf ran natively and Stremio ran through Rosetta.</p>
+        <h2>Shelf opened in<br><em>274 milliseconds.</em></h2>
+        <p>Shelf’s median time to open a window was <strong>68% shorter</strong> than Stremio’s across six launches each on an Apple M2. Shelf ran natively and Stremio ran through Rosetta.</p>
       </div>
       <div class="chart">
-        <div class="row"><strong>Shelf <span>0.4.0</span></strong><span>293 ms</span></div><div class="track"><div class="bar shelf"></div></div>
-        <div class="row"><strong>Stremio <span>4.4.182 · Intel</span></strong><span>831 ms</span></div><div class="track"><div class="bar"></div></div>
+        <div class="row"><strong>Shelf <span>0.5.0</span></strong><span>274 ms</span></div><div class="track"><div class="bar shelf"></div></div>
+        <div class="row"><strong>Stremio <span>4.4.182 · Intel</span></strong><span>868 ms</span></div><div class="track"><div class="bar"></div></div>
         <p>Median app launch time. Playback and buffering times vary by source and connection.</p>
       </div>
     </div>
@@ -76,8 +82,8 @@
     <div class="choices">
       <button type="button" aria-pressed="false" data-view="discover">Explore the catalog</button>
       <p>Browse movies and TV shows separately. Move the slider from Local to Global to mix regional picks with international favorites, or search by title or IMDb ID.</p>
-      <button type="button" aria-pressed="false" data-view="episodes">Compare sources</button>
-      <p>Read the synopsis, explore the cast and open the IMDb listing. Choose an episode and filter sources by resolution. Fast start ranks torrent options by file size and reported seeders.</p>
+      <button type="button" aria-pressed="false" data-view="episodes">Connect your add-ons</button>
+      <p>Add your own stream providers, pick an episode and compare results in one list. Filter by resolution or sort by add-on, seeders or estimated startup speed.</p>
       <button type="button" aria-pressed="true" data-view="player">Control playback</button>
       <p>Pause, jump 15 seconds, switch to full screen or adjust subtitles from the playback bar. Right-click for audio tracks, chapters and playback speed.</p>
     </div>
@@ -102,21 +108,21 @@
   <div class="install wrap">
     <div>
       <h2>Get Shelf<br><em>for Mac.</em></h2>
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.4.0/Shelf-0.4.0-arm64.dmg">Download for Mac<span><svg aria-hidden="true"><use href="#download"/></svg></span></a>
-      <p class="requirements">Version 0.4.0 · <strong>6.7 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.5.0/Shelf-0.5.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <p class="requirements">Version 0.5.0 · <strong>6.8 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
     </div>
     <div class="faq">
       <details open><summary>How do I install Shelf?</summary>
         <p>Open the DMG and drag Shelf into Applications. On first launch, Shelf downloads and verifies the mpv player (48.8 MB). You can browse during setup.</p>
-        <p>This release uses an ad hoc signature and has no Apple notarization. macOS may block it. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.4.0">release notes and checksum</a> before installing.</p>
+        <p>This release uses an ad hoc signature and has no Apple notarization. macOS may block it. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.5.0">release notes and checksum</a> before installing.</p>
       </details>
-      <details><summary>Where do streams come from?</summary>
-        <p>Shelf uses Torrentio to find third-party sources. Shelf includes no films, TV episodes or viewing rights. Only stream content you have permission to access.</p>
-        <p>Source availability varies. Shelf supports custom Torrentio configurations. It does not include an add-on marketplace or live TV guide.</p>
+      <details id="addons"><summary>How do I add a stream provider?</summary>
+        <p>Shelf comes with a catalog and no stream providers. Open <strong>Add-ons</strong> or press <kbd>⌘,</kbd>, paste a trusted Stremio-compatible HTTPS or stremio:// manifest link, check the host and choose <strong>Add</strong>. You can disable or remove each add-on at any time.</p>
+        <p>Shelf supports movie and TV stream add-ons that return direct HTTPS video or BitTorrent sources for IMDb titles. Catalog-only and subtitle-only add-ons are unsupported. Only play content you have permission to access.</p>
       </details>
       <details><summary>What information leaves my Mac?</summary>
-        <p>Catalog, artwork and stream providers receive your IP address and requests. Opening the source list can start peer discovery, which also exposes your IP address to network participants.</p>
-        <p>Shelf joins a specific torrent only after you select it. Peers and trackers can see your IP address and the torrent identifier. File uploads are disabled.</p>
+        <p>Catalog and artwork services receive your requests. Opening a title sends its IMDb or episode ID to compatible enabled add-ons. These services see your IP address. Remembered links are stored locally without encryption. Leave links with credentials in session-only mode.</p>
+        <p>If results include torrents, general peer discovery can expose your IP address. Shelf joins a specific torrent only after you select it. Peers and trackers can see your IP address and the torrent identifier. File uploads are disabled.</p>
       </details>
       <details><summary>Which subtitles can I use?</summary>
         <p>Select an embedded track or drag a subtitle file onto the video. Automatic timing works best with clear dialogue and a consistent delay. You can adjust the delay manually. Image-based subtitles have fixed styling.</p>

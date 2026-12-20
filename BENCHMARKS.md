@@ -1,21 +1,21 @@
 # Shelf and Stremio on one M2 Mac
 
-Shelf registered a main window in **293 ms** at the median and Stremio in **830.5 ms**. That is 64.7% less time on the tested configurations. The website rounds to whole milliseconds and percentages.
+Shelf registered a main window in **274 ms** at the median and Stremio in **867.5 ms**. That is 68.4% less time on the tested configurations. The website rounds to whole milliseconds and percentages.
 
-| Pair | First app | Shelf 0.4.0 (ms) | Stremio 4.4.182 (ms) |
+| Pair | First app | Shelf 0.5.0 (ms) | Stremio 4.4.182 (ms) |
 |---|---|---:|---:|
-| 1 | Shelf | 248 | 843 |
-| 2 | Stremio | 368 | 834 |
-| 3 | Shelf | 257 | 827 |
-| 4 | Stremio | 342 | 827 |
-| 5 | Shelf | 239 | 818 |
-| 6 | Stremio | 329 | 866 |
-| **Median** | | **293** | **830.5** |
+| 1 | Shelf | 300 | 902 |
+| 2 | Stremio | 251 | 826 |
+| 3 | Shelf | 253 | 854 |
+| 4 | Stremio | 291 | 907 |
+| 5 | Shelf | 324 | 843 |
+| 6 | Stremio | 257 | 881 |
+| **Median** | | **274** | **867.5** |
 
 ## Method and limits
 
 - Apple M2, macOS 27.2.1. Shelf ran natively on arm64. The installed Stremio executable ran under Rosetta on x86_64 code. This compares these specific builds.
-- Each launch requested a new process. An existing Stremio session remained open throughout. Shelf had completed player installation. Both apps used normal local profiles. No caches were flushed. One warm-up pair (Shelf 612 ms, Stremio 842 ms) was excluded.
+- Each launch requested a new process. An existing Stremio session remained open throughout. Shelf had completed player installation. Both apps used normal local profiles. No caches were flushed. One warm-up pair (Shelf 413 ms, Stremio 3281 ms) was excluded.
 - The [Swift harness](Tools/Launch.swift) starts a monotonic timer immediately before asking NSWorkspace to launch the app. It polls the window list about every 10 ms for a new normal, layer-zero window at least 600 × 400 points belonging to that process. Background windows count. The primary metric is the first such registration. The workspace callback time is logged separately.
 - This measures the app shell only. It does not measure when the first poster appears, search results arrive, the first frame plays or how quickly a public torrent downloads. Machine load, network conditions, app versions, preexisting processes and CPU translation can affect results. This small sample does not isolate which choices caused the difference.
 

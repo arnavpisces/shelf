@@ -40,6 +40,6 @@ import SwiftUI
         }
         try await save(Home(sampleTitles:movies),CGSize(width:1120,height:772),"discover")
         let show = try await API.movie("tt12637874",kind:"series")
-        try await save(Details(movie:show,base:API.provider),CGSize(width:735,height:605),"episodes")
+        try await save(Details(movie:show,addons:AddonStore(file:URL(fileURLWithPath:".build/preview-addons.json"))),CGSize(width:735,height:605),"episodes")
     }
 }

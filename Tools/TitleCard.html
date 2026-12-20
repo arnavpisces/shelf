@@ -17,7 +17,18 @@ section{position:absolute;top:48%;left:7.5%;transform:translateY(-50%)}
 h1{margin:3.5vw 0 0;font-weight:400;font-size:11vw;letter-spacing:-.4vw;line-height:.93}
 em{color:#ffc480}
 @media(max-aspect-ratio: 1.8){section{top:39%}h1{font-size:9vw}}
-@media(min-aspect-ratio:1.81){i{translate:6vw 0}h1{font-size:10.6vw}}
+@media(min-aspect-ratio:1.81){
+  main{background:radial-gradient(ellipse at 50% 134%,#383259,#0b0b0d 55%)}
+  main:after{opacity:.08}
+  section{width:100%;top:40%;left:0;text-align:center}
+  div{justify-content:center}
+  h1{font:440 6.9vw/1.1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.36vw;margin-top:3vw}
+  br{display:none}
+  em{font:italic 8.1vw/1 Instrument,serif;letter-spacing:-.22vw;margin-left:2vw;color:#ffd6b4}
+  i,i+i,i+i+i{inset:auto -10% -10%;height:35%;filter:blur(2.5vw);border-radius:50%;transform:rotate(1deg);box-shadow:none;background:linear-gradient(transparent 8%,#fe2c56 26%,#ff9221 40%,#fff9c7 52%,#6da3ff 63%,#232f75 80%,transparent)}
+  i+i,i+i+i{inset:auto auto -6% -12%;width:50%;height:72%;background:radial-gradient(ellipse at center,#ff844c,#ef276677 37%,transparent 64%);transform:rotate(-45deg);translate:-22% 40%}
+  i+i+i{left:auto;right:-12%;transform:rotate(45deg);translate:22% 35%}
+}
 </style>
 <main><i></i><i></i><i></i><section>
 <div><img src="../web/assets/mark.svg" alt="">Shelf</div>

@@ -34,7 +34,11 @@ struct Home: View {
     @State private var error: String?
     @State private var selected: Movie?
     @State private var settings = false
-    @State private var base = API.provider
+    #if CAPTURE
+    @StateObject private var addons = AddonStore(file:URL(fileURLWithPath:".build/preview-addons.json"))
+    #else
+    @StateObject private var addons = AddonStore()
+    #endif
     @State private var refresh = 0
     @FocusState private var focused: Bool
     var search: String { query.trimmingCharacters(in:.whitespacesAndNewlines) }
@@ -149,8 +153,11 @@ struct Home: View {
             }.padding(.horizontal,13).frame(width:260,height:36)
                 .background(.white.opacity(0.075),in:Capsule())
                 .overlay(Capsule().stroke(focused ? amber : .white.opacity(0.075)))
-            Button { settings = true } label: { Image(systemName:"slider.horizontal.3").font(.title3).padding(8) }
-                .buttonStyle(.plain).help("Torrentio settings").keyboardShortcut(",",modifiers:.command)
+            Button { settings = true } label: {
+                Label("Add-ons",systemImage:"puzzlepiece.extension").font(.system(size:13,weight:.medium))
+                    .padding(.horizontal,10).frame(height:36).contentShape(Rectangle())
+            }
+                .buttonStyle(.plain).help("Manage stream add-ons").keyboardShortcut(",",modifiers:.command)
         }.padding(.horizontal,30).padding(.top,6).padding(.bottom,18)
     }
     func shelf(_ title: String, _ items: [Movie]) -> some View {
@@ -229,8 +236,8 @@ struct Home: View {
                 }.padding(.horizontal,28).padding(.vertical,12).background(.white.opacity(0.055))
             }
         }.frame(minWidth:825,minHeight:620).background(ink.ignoresSafeArea())
-        .sheet(item:$selected) { Details(movie:$0,base:base) }
-        .sheet(isPresented:$settings) { ProviderSettings(base:$base) }
+        .sheet(item:$selected) { Details(movie:$0,addons:addons) }
+        .sheet(isPresented:$settings) { AddonSettings(store:addons) }
         .alert("Playback",isPresented:Binding(get:{playback.error != nil},set:{if !$0 {playback.error = nil}})) {
             Button("OK") { playback.error = nil }
         } message: { Text(playback.error ?? "") }

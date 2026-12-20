@@ -1,0 +1,3 @@
+Shelf uses mpv as a separate program. At first launch the app retrieves the unmodified macOS arm64 player from the mpv project's GitHub release and checks the pinned archive digest and code signature. The player is separate from this disk image.
+Release and source  https://github.com/mpv-player/mpv/releases/tag/v0.42.0
+Copyright and license  https://github.com/mpv-player/mpv/blob/v0.42.0/Copyright

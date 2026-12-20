@@ -1,0 +1,262 @@
+import SwiftUI
+
+#if !CAPTURE
+@main struct Shelf: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    @StateObject private var library = Library()
+    @StateObject private var playback = Playback()
+    var body: some Scene {
+        Window("Shelf",id:"main") {
+            Home().environmentObject(library).environmentObject(playback)
+                .preferredColorScheme(.dark)
+        }.windowStyle(.hiddenTitleBar).defaultSize(width:1120,height:790)
+    }
+}
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+    }
+}
+
+#endif
+
+struct Home: View {
+    @EnvironmentObject var library: Library
+    @EnvironmentObject var playback: Playback
+    #if CAPTURE
+    var sampleTitles: [Movie] = []
+    #endif
+    @State private var query = ""
+    @State private var saved = false
+    @State private var results: [Movie] = []
+    @State private var loading = false
+    @State private var error: String?
+    @State private var selected: Movie?
+    @State private var settings = false
+    @State private var base = API.provider
+    @State private var refresh = 0
+    @FocusState private var focused: Bool
+    var search: String { query.trimmingCharacters(in:.whitespacesAndNewlines) }
+    @AppStorage("discover.kind") private var kind = "movie"
+    @AppStorage("discover.global") private var weight = 0.5
+    @AppStorage("discover.region") private var overrideRegion = ""
+    @State private var shuffle = 0
+    @State private var pages: [Feed:[Movie]] = [:]
+    @State private var ranking = Recommendations()
+    @State private var fetching = false
+    var systemRegion: String { Locale.current.region?.identifier ?? "US" }
+    var region: String { overrideRegion.isEmpty ? systemRegion : overrideRegion }
+    var regionName: String { Recommendations.name(region) }
+    var series: Bool { kind == "series" }
+    var section: String { series ? "TV Shows" : "Movies" }
+    var discoveries: some View {
+        HStack(spacing:13) {
+            HStack(spacing:2) {
+                ForEach(["movie","series"],id:\.self) { item in
+                    let current = kind == item
+                    Button { kind = item } label: {
+                        Text(item == "movie" ? "Movies" : "TV Shows")
+                            .font(.system(size:13,weight:.semibold))
+                            .foregroundStyle(current ? amber : muted)
+                            .frame(width:96,height:28)
+                            .background(current ? amber.opacity(0.14) : .clear,in:Capsule())
+                            .contentShape(Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(current ? .isSelected : [])
+                }
+            }.padding(3).background(.white.opacity(0.055),in:Capsule())
+            Spacer()
+            if search.isEmpty && !saved {
+                Menu {
+                    Picker("Region",selection:$overrideRegion) {
+                        Text("Mac region (\(Recommendations.name(systemRegion)))").tag("")
+                        ForEach(Recommendations.regions.keys.sorted(by:{ Recommendations.name($0) < Recommendations.name($1) }),id:\.self) {
+                            Text(Recommendations.name($0)).tag($0)
+                        }
+                    }
+                } label: {
+                    HStack(spacing:5) {
+                        Image(systemName:"location.fill").font(.caption).foregroundStyle(amber)
+                        Text(regionName).lineLimit(1)
+                    }
+                }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
+                    .help("Local recommendations use your Mac’s region. Choose another region here.")
+                Divider().frame(height:15)
+                Button("Local") { weight = 0 }.buttonStyle(.plain).foregroundStyle(weight <= 0.5 ? .white : muted)
+                Slider(value:$weight,in:0...1,step:0.1) { Text("Global share") }
+                    .labelsHidden().tint(amber).frame(width:132).controlSize(.small)
+                    .help("\(Int(((1-weight)*100).rounded()))% local · \(Int((weight*100).rounded()))% global")
+                Button("Global") { weight = 1 }.buttonStyle(.plain).foregroundStyle(weight >= 0.5 ? .white : muted)
+                Button { shuffle += 1; rerank() } label: {
+                    Image(systemName:"shuffle").font(.system(size:14,weight:.medium)).frame(width:30,height:26)
+                }.buttonStyle(.plain).help("Shuffle recommendations")
+            }
+        }.font(.system(size:13,weight:.medium)).padding(.horizontal,30).padding(.bottom,16)
+    }
+    func rerank() {
+        ranking = Recommendations(pages:pages,region:region,saved:library.saved,recent:library.recent.map(\.movie),shuffle:shuffle)
+    }
+    func discover() async {
+        #if CAPTURE
+        ranking.global = sampleTitles
+        ranking.local = sampleTitles
+        return
+        #else
+        pages = [:]
+        ranking = Recommendations()
+        fetching = true
+        await withTaskGroup(of:(Feed,[Movie]).self) { tasks in
+            for feed in Feed.allCases where feed != .india || region == "IN" {
+                let type = kind
+                tasks.addTask { (feed, (try? await feed.load(type)) ?? []) }
+            }
+            for await (feed,items) in tasks {
+                if Task.isCancelled { return }
+                pages[feed] = items
+                rerank()
+            }
+        }
+        if !Task.isCancelled { fetching = false }
+        #endif
+    }
+    func tab(_ name: String, _ isSaved: Bool) -> some View {
+        Button {
+            saved = isSaved; query = ""; focused = false
+        } label: {
+            Text(name).font(.system(size:14,weight:.semibold))
+                .foregroundStyle(saved == isSaved && search.isEmpty ? .white : muted)
+                .padding(.vertical,9).padding(.horizontal,13)
+                .background(.white.opacity(saved == isSaved && search.isEmpty ? 0.1 : 0),in:Capsule())
+        }.buttonStyle(.plain)
+    }
+    var header: some View {
+        HStack(spacing:12) {
+            HStack(spacing:7) {
+                Image(systemName:"play.square.stack.fill").font(.system(size:24)).foregroundStyle(amber)
+                Text("Shelf").font(.custom("InstrumentSerif-Regular",size:32))
+            }.padding(.trailing,18)
+            tab("Discover",false)
+            tab("Saved",true)
+            Spacer()
+            HStack(spacing:8) {
+                Button { focused = true } label: { Image(systemName:"magnifyingglass") }
+                    .buttonStyle(.plain).keyboardShortcut("f",modifiers:.command)
+                TextField(series ? "TV show or IMDb ID" : "Movie title or IMDb ID",text:$query).focused($focused).textFieldStyle(.plain)
+                    .onExitCommand { query = ""; focused = false }
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain)
+                } else { Text("⌘F").font(.caption).foregroundStyle(muted) }
+            }.padding(.horizontal,13).frame(width:260,height:36)
+                .background(.white.opacity(0.075),in:Capsule())
+                .overlay(Capsule().stroke(focused ? amber : .white.opacity(0.075)))
+            Button { settings = true } label: { Image(systemName:"slider.horizontal.3").font(.title3).padding(8) }
+                .buttonStyle(.plain).help("Torrentio settings").keyboardShortcut(",",modifiers:.command)
+        }.padding(.horizontal,30).padding(.top,6).padding(.bottom,18)
+    }
+    func shelf(_ title: String, _ items: [Movie]) -> some View {
+        VStack(alignment:.leading,spacing:16) {
+            Text(title).font(.system(size:21,weight:.bold))
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:148,maximum:218),spacing:18)],spacing:24) {
+                ForEach(items) { movie in
+                    Poster(movie:movie) { selected = movie }
+                }
+            }
+        }
+    }
+    func empty(_ message: String, _ icon: String) -> some View {
+        VStack(spacing:14) {
+            Image(systemName:icon).font(.largeTitle).foregroundStyle(amber)
+            Text(message).font(.title3)
+            if error != nil || (!saved && search.isEmpty) { Button("Retry") { refresh += 1 }.buttonStyle(Pill()) }
+        }.frame(maxWidth:.infinity,minHeight:325)
+    }
+    @ViewBuilder var page: some View {
+        if saved && search.isEmpty {
+            let recent = library.recent.map(\.movie).filter { $0.kind == kind }
+            let bookmarks = library.saved.filter { $0.kind == kind }
+            if !recent.isEmpty { shelf("Continue watching",recent) }
+            if !bookmarks.isEmpty { shelf("Saved \(section)",bookmarks) }
+            if recent.isEmpty && bookmarks.isEmpty { empty("Save \(section.lowercased()) to find them here.","bookmark") }
+        } else if !search.isEmpty {
+            if loading { ProgressView().frame(maxWidth:.infinity,minHeight:325) }
+            else if let error { empty(error,"wifi.exclamationmark") }
+            else if results.isEmpty { empty("No \(section.lowercased()) found. Try an IMDb ID.","magnifyingglass") }
+            else { shelf("Results for “\(search)”",results) }
+        } else {
+            let picks = ranking.mix(weight)
+            if let feature = picks.first {
+                Feature(movie:feature) { selected = feature }
+                if !fetching && weight < 1 && ranking.local.isEmpty {
+                    Text("No local picks for \(regionName) right now. Showing global picks.").foregroundStyle(muted)
+                } else if !fetching && weight > 0 && ranking.global.isEmpty {
+                    Text("Global picks are unavailable. Showing local picks.").foregroundStyle(muted)
+                }
+                if picks.count > 1 {
+                    shelf(weight == 0 ? "Local picks · \(regionName)" : weight == 1 ? "Around the world" : "\(section) for you",Array(picks.dropFirst()))
+                }
+            } else if fetching {
+                ProgressView().frame(maxWidth:.infinity,minHeight:325)
+            } else {
+                empty(weight == 0 ? "No local picks for \(regionName). Try a wider mix." : "No recommendations available.","film")
+            }
+        }
+    }
+    var body: some View {
+        VStack(spacing:0) {
+            header
+            discoveries
+            ScrollView {
+                VStack(alignment:.leading,spacing:26) { page }.padding(.horizontal,30).padding(.bottom,30)
+            }.id("\(saved)-\(kind)-\(search)-\(shuffle)")
+            if let message = playback.installMessage {
+                HStack {
+                    if playback.installing { ProgressView().controlSize(.small) }
+                    Text(message).font(.callout).foregroundStyle(muted)
+                    Spacer()
+                    if !playback.installing {
+                        Button("Retry") { playback.setupPlayer() }.buttonStyle(Pill())
+                    }
+                }.padding(.horizontal,30).padding(.vertical,12)
+            }
+            if !playback.title.isEmpty {
+                HStack(spacing:14) {
+                    Image(systemName:"waveform").foregroundStyle(amber)
+                    Text(playback.title).bold().lineLimit(1)
+                    Text(playback.status).foregroundStyle(muted)
+                    Spacer()
+                    Text(playback.stats).monospacedDigit().foregroundStyle(muted)
+                    Button("Stop") { playback.stop() }.buttonStyle(Pill())
+                }.padding(.horizontal,28).padding(.vertical,12).background(.white.opacity(0.055))
+            }
+        }.frame(minWidth:825,minHeight:620).background(ink.ignoresSafeArea())
+        .sheet(item:$selected) { Details(movie:$0,base:base) }
+        .sheet(isPresented:$settings) { ProviderSettings(base:$base) }
+        .alert("Playback",isPresented:Binding(get:{playback.error != nil},set:{if !$0 {playback.error = nil}})) {
+            Button("OK") { playback.error = nil }
+        } message: { Text(playback.error ?? "") }
+        #if !CAPTURE
+        .onAppear { playback.setupPlayer() }
+        #endif
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in playback.stop() }
+        .task(id:"\(refresh)-\(kind)-\(region)") { await discover() }
+        .onChange(of:library.saved.map(\.id)) { rerank() }
+        .onChange(of:library.recent.map(\.id)) { rerank() }
+        .task(id:"\(refresh):\(kind):\(search)") {
+            let q = search
+            error = nil
+            results = []
+            guard !q.isEmpty else { loading = false; return }
+            loading = true
+            do {
+                try await Task.sleep(for:.milliseconds(170))
+                let items = try await API.movies(q,kind:kind)
+                try Task.checkCancellation()
+                results = items
+            } catch {
+                if Task.isCancelled { return }
+                self.error = error.localizedDescription
+            }
+            loading = false
+        }
+    }
+}

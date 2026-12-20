@@ -1,0 +1,135 @@
+import SwiftUI
+
+let amber = Color(red:1,green:0.72,blue:0.36)
+let ink = Color(red:0.058,green:0.062,blue:0.077)
+let muted = Color(white:0.69)
+
+struct Art: View {
+    let url: String?
+    var size = 480
+    @State private var image: CGImage?
+    var body: some View {
+        Color.white.opacity(0.045).overlay {
+            if let image {
+                Image(decorative:image,scale:2).resizable().scaledToFill()
+            } else {
+                Image(systemName:"film").font(.title).foregroundStyle(.white.opacity(0.2))
+            }
+        }.clipped().task(id:url) {
+            image = nil
+            let item = await Artwork.shared.image(url,size:size)
+            if !Task.isCancelled { image = item }
+        }
+    }
+}
+
+struct Pill: ButtonStyle {
+    var primary = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size:13,weight:.semibold)).padding(.horizontal,17).frame(height:36)
+            .foregroundStyle(primary ? ink : .white)
+            .background(primary ? amber : .white.opacity(0.12),in:Capsule())
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+}
+
+struct SaveButton: View {
+    @EnvironmentObject var library: Library
+    let movie: Movie
+    var body: some View {
+        Button { library.toggle(movie) } label: {
+            let saved = library.contains(movie)
+            Label(saved ? "Saved" : "Save",systemImage:saved ? "bookmark.fill" : "bookmark")
+        }.buttonStyle(Pill())
+    }
+}
+
+struct Rating: View {
+    let movie: Movie
+    var showIMDb = false
+    private var score: String? {
+        guard let value = movie.imdbRating, let n = Double(value), n > 0, n <= 10 else { return nil }
+        return value
+    }
+    var body: some View {
+        if let url = movie.imdbURL, score != nil || showIMDb {
+            Link(destination:url) {
+                HStack(spacing:4) {
+                    if let score {
+                        Image(systemName:"star.fill").font(.system(size:10))
+                        Text(score)
+                    }
+                    if showIMDb { Text("IMDb") }
+                    Image(systemName:"arrow.up.right").font(.system(size:9,weight:.bold))
+                }.font(.system(size:12,weight:.semibold)).foregroundStyle(amber)
+                    .padding(.vertical,2).contentShape(Rectangle())
+            }.buttonStyle(.plain).fixedSize().help("Open \(movie.name) on IMDb")
+                .accessibilityLabel("IMDb \(score ?? "") · Open \(movie.name) on IMDb")
+        } else if let score {
+            Label(score,systemImage:"star.fill").font(.caption).foregroundStyle(amber)
+        }
+    }
+}
+
+struct Poster: View {
+    @EnvironmentObject var library: Library
+    @State private var hover = false
+    let movie: Movie
+    let select: () -> Void
+    var body: some View {
+        VStack(alignment:.leading,spacing:6) {
+            Button(action:select) {
+                VStack(alignment:.leading,spacing:8) {
+                    Art(url:movie.poster).aspectRatio(2/3,contentMode:.fit)
+                        .overlay(alignment:.bottomLeading) {
+                            if let entry = library.progress(movie) {
+                                GeometryReader { box in
+                                    ZStack(alignment:.leading) {
+                                        Color.black.opacity(0.6)
+                                        amber.frame(width:box.size.width * entry.fraction)
+                                    }
+                                }.frame(height:5)
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius:11))
+                        .overlay(RoundedRectangle(cornerRadius:11).stroke(hover ? amber : .white.opacity(0.08),lineWidth:hover ? 2 : 1))
+                    Text(movie.playbackTitle).font(.system(size:14,weight:.semibold)).lineLimit(1)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            HStack {
+                Button(action:select) {
+                    Text(movie.year).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Rating(movie:movie)
+            }.font(.system(size:12)).foregroundStyle(muted)
+        }.onHover { hover = $0 }
+        .contextMenu {
+            Button(library.contains(movie) ? "Remove from Saved" : "Save") { library.toggle(movie) }
+            if library.progress(movie) != nil {
+                Button("Remove from Continue Watching") { library.recent.removeAll { $0.id == movie.id } }
+            }
+        }
+    }
+}
+
+struct Feature: View {
+    let movie: Movie
+    let action: () -> Void
+    var body: some View {
+        ZStack(alignment:.leading) {
+            Art(url:movie.background,size:1440)
+            LinearGradient(colors:[Color.black.opacity(0.93),.black.opacity(0.73),.black.opacity(0.11),.clear],startPoint:.leading,endPoint:.trailing)
+            VStack(alignment:.leading,spacing:12) {
+                Text("SPOTLIGHT").tracking(2.5).font(.system(size:11,weight:.bold)).foregroundStyle(amber)
+                Text(movie.name).font(.system(size:38,weight:.bold,design:.rounded)).lineLimit(2).minimumScaleFactor(0.7)
+                HStack(spacing:14) { Rating(movie:movie); Text(movie.facts).foregroundStyle(.white.opacity(0.82)) }
+                Text(movie.description ?? "").font(.system(size:14)).lineSpacing(3).lineLimit(3).foregroundStyle(Color(white:0.84))
+                HStack(spacing:10) {
+                    Button(action:action) { Label(movie.kind == "series" ? "View episodes" : "View streams",systemImage:"play.fill") }.buttonStyle(Pill(primary:true))
+                    SaveButton(movie:movie)
+                }.padding(.top,6)
+            }.frame(maxWidth:455,alignment:.leading).padding(32)
+        }.frame(height:292).clipShape(RoundedRectangle(cornerRadius:18))
+            .overlay(RoundedRectangle(cornerRadius:18).stroke(.white.opacity(0.08)))
+    }
+}

@@ -1,0 +1,9 @@
+.build/
+*.app/
+*.dmg
+.DS_Store
+Engine/engine
+.env*
+.wrangler/
+.cloudflare/
+node_modules/

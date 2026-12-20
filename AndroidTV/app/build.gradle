@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+    id 'org.jetbrains.kotlin.android' version '2.2.21'
+}
+
+android {
+    buildFeatures { buildConfig true }
+    namespace "io.shelf.tv"
+    compileSdk 36
+    defaultConfig {
+        applicationId "io.shelf.tv"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    sourceSets.main.java.srcDir 'build/decoder/java'
+    sourceSets.main.jniLibs.srcDir 'build/decoder/libs'
+    sourceSets.main.assets.srcDir 'build/decoder/notices'
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'rules.pro'
+        }
+        benchmark {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+    sourceSets.benchmark.res.srcDir 'src/debug/res'
+}
+
+dependencies {
+    implementation 'androidx.annotation:annotation:1.9.1'
+    implementation 'androidx.media3:media3-decoder:1.11.1'
+    implementation 'androidx.media3:media3-datasource:1.11.1'
+    implementation 'androidx.media3:media3-common:1.11.1'
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.11.1'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.11.1'
+    implementation 'androidx.media3:media3-ui:1.11.1'
+    compileOnly 'org.checkerframework:checker-qual:3.49.5'
+}
+
+// Missing the JNI library silently disables surround-audio support in Media3.
+tasks.register('verifyAudio') {
+    doLast {
+        def decoder = file('build/decoder')
+        ['libs/armeabi-v7a/libffmpegJNI.so',
+         'java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java',
+         'notices/FFmpeg-LGPL.txt', 'notices/Media3-LICENSE.txt'].each { name ->
+            if (!new File(decoder, name).isFile()) throw new GradleException(
+                "Missing audio extension. Run tools/audio.sh in AndroidTV before assembling.")
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'verifyAudio' }

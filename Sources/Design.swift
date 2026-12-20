@@ -196,6 +196,8 @@ struct DetailMenu<Selection: Equatable>: View {
 struct RecentCard: View {
     let entry: Entry
     let busy: Bool
+    let offer: ResumeOffer?
+    let confirm: (ResumeOffer) -> Void
     let play: (Bool) -> Void
     let cancel, details, remove: () -> Void
     @State private var hovering = false
@@ -245,7 +247,16 @@ struct RecentCard: View {
                         Label(busy ? "Cancel" : action,systemImage:busy ? "xmark" : "play.fill")
                             .font(.system(size:12,weight:.bold)).foregroundStyle(ink)
                             .padding(.horizontal,12).frame(height:27).background(amber,in:Capsule())
-                    }.help(busy ? "Cancel lookup" : (entry.source == nil ? "Pick a source to continue" :
+                            .contentShape(Capsule())
+                    }
+                    .popover(isPresented:Binding(get:{ offer != nil },set:{ if !$0 && offer != nil { cancel() } }),
+                             arrowEdge:.bottom) {
+                        if let offer {
+                            ResumeConfirmation(offer:offer,confirm:{ confirm(offer) },details:details,
+                                               retry:{ play(offer.fromStart) },cancel:cancel)
+                        }
+                    }
+                    .help(busy ? "Cancel lookup" : (entry.source == nil ? "Review a suggested source" :
                         action + (entry.finished ? "" : " at " + entry.timestamp) + (entry.source?.peer == true ? " using the same P2P source" : "")))
                     if busy { ProgressView().controlSize(.small) }
                     else if entry.source?.peer == true { Text("P2P").font(.caption).foregroundStyle(muted) }
@@ -254,5 +265,55 @@ struct RecentCard: View {
         }.padding(10).padding(.trailing,4).frame(width:292,height:116)
             .background(.white.opacity(hovering ? 0.11 : 0.065),in:RoundedRectangle(cornerRadius:13))
             .buttonStyle(.plain).contextMenu { options }.onHover { hovering = $0 }
+    }
+}
+
+private struct ResumeConfirmation: View {
+    let offer: ResumeOffer
+    let confirm, details, retry, cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Text(offer.entry.movie.playbackTitle).font(.headline).lineLimit(2)
+                Spacer(minLength:8)
+                Button(action:cancel) {
+                    Image(systemName:"xmark.circle.fill").font(.system(size:17)).foregroundStyle(muted)
+                }.buttonStyle(.plain).accessibilityLabel("Cancel").keyboardShortcut(.cancelAction)
+            }
+            switch offer.result {
+            case .suggest(let stream):
+                Text(offer.entry.source == nil ? "No source was saved. Use this one?" :
+                     "Your previous source is unavailable. Use this one?")
+                    .foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                VStack(alignment:.leading,spacing:5) {
+                    Text([stream.addonName,stream.quality].compactMap { $0 }.joined(separator:"  ·  "))
+                        .foregroundStyle(amber).fontWeight(.semibold).lineLimit(1)
+                    Text(stream.releaseName).lineLimit(2).truncationMode(.middle)
+                    Text(stream.summary).foregroundStyle(muted).lineLimit(2)
+                }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(.white.opacity(0.065),in:RoundedRectangle(cornerRadius:10))
+                if stream.infoHash != nil {
+                    Text("Playing this source shares your IP with peers and trackers.")
+                        .foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                }
+                HStack {
+                    Button("Choose another",action:details).buttonStyle(.plain)
+                    Spacer()
+                    Button(offer.fromStart ? "Play from start" : "Resume at " + offer.entry.timestamp,
+                           action:confirm).buttonStyle(Pill(primary:true))
+                }
+            case .unavailable(let reason):
+                Text(reason).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                HStack {
+                    Button("Manage add-ons",action:confirm).buttonStyle(.plain)
+                    Spacer()
+                    Button("Try again",action:retry).buttonStyle(Pill(primary:true))
+                }
+            case .exact:
+                EmptyView()
+            }
+        }.font(.system(size:13)).padding(18).frame(width:364)
+            .foregroundStyle(.white).preferredColorScheme(.dark)
     }
 }

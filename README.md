@@ -2,7 +2,7 @@
 
 **Find a movie, pick a stream and press play.** A native player for Apple silicon Macs and Android TV with movie and series catalogs, user-installed stream add-ons and local watch history.
 
-[Download Shelf 0.6.4 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.4/Shelf-0.6.4-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
+[Download Shelf 0.6.5 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.5/Shelf-0.6.5-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
 
 ## Lawful use only
 
@@ -10,7 +10,7 @@ Use Shelf strictly for legal streaming. Choose only sources and subtitles you ha
 
 Shelf is an independent player. It supplies no films, shows or stream providers. A listing in the catalog or a result from an add-on does not establish permission. You are responsible for checking the laws where you use Shelf, applicable licences and provider terms before streaming, downloading or sharing anything. If you are unsure you have permission, do not proceed.
 
-**Recently Watched** appears above recommendations on Mac and Android TV after five seconds of playback. Resume reopens the same movie or episode using your previous source when it’s still available. If Shelf can’t match it, pick a source to continue. A P2P label means resuming reconnects to peers. Opening the row alone never starts playback or contacts stream providers.
+**Recently Watched** sits above recommendations on Mac and Android TV. Resume opens the same movie or episode from your previous source when it’s available. A P2P label means resuming reconnects to peers. Browsing your history never starts playback or contacts stream providers.
 
 History stays on each device, with up to 40 titles and the latest episode per series. Finished titles show **Play again**. Removing a title from the row leaves your bookmarks intact.
 
@@ -40,7 +40,7 @@ Catalog and provider requests reveal your IP and the requested title or episode.
 
 Shelf requires an Apple silicon Mac running macOS 15 or later. The **11.1 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
 
-1. Download the DMG and checksum from the [0.6.4 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.4). In the download folder, run `shasum -a 256 -c Shelf-0.6.4-arm64.dmg.sha256`.
+1. Download the DMG and checksum from the [0.6.5 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.5). In the download folder, run `shasum -a 256 -c Shelf-0.6.5-arm64.dmg.sha256`.
 2. Open the image and drag Shelf into Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks it, check the source and checksum and review [Apple’s instructions](https://support.apple.com/en-us/102445).
 3. Launch Shelf from Applications. Choose **Connect add-on** or browse the catalog first. Upgrading preserves your library and saved add-ons. Shelf 0.6 leaves any previous standalone player installation in place.
 
@@ -58,7 +58,7 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 
 **Privacy.** Catalog and artwork services see requests and your IP address. With peer-to-peer sources, discovery can expose your IP to other devices. Selecting a source can also reveal the file identifier to peers and trackers. Your watch history and saved titles stay on your Mac.
 
-## Watch on Mac in 0.6.4
+## Watch on Mac in 0.6.5
 
 - Choose **Movies** or **TV Shows**. Search by name or IMDb ID with **⌘F**. Adjust Local–Global, change your region or shuffle. Ranking uses ratings, genre variety, daily rotation, Saved and Continue Watching.
 - Open a title for the synopsis, cast, IMDb link, seasons and episodes. Combine quality and size filters. Each size band includes its lower limit. Sources without a size appear under **All sizes** and **Unknown size**. Choose **Smallest first** or **Largest first** to sort known sizes and leave unknown ones at the end. **Fast start** balances reported seeders and file size and puts direct HTTPS options first. The MiB/s number estimates the average speed a release needs. Hover to see the provider’s full text.
@@ -67,7 +67,7 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 - Click the speaker to set playback volume from 0–150%. Click the percentage to reset to 100%. **↑ / ↓** change volume by five points and **M** toggles mute. Boosting above 100% may distort loud audio. Right-click for audio, speed, chapters and other controls.
 - Shelf selects English subtitles by default. Choose another language or **Off** in **Add-ons** or **CC → Auto-load**. Shelf checks the video first. If a track is missing, the OpenSubtitles v3 add-on receives the IMDb ID, episode details when applicable and your IP address. Release matching happens locally. Turn off **Find missing subtitles online** in **Add-ons** to use only local tracks. Availability and timing vary by release.
 - **CC** or **C** opens a panel attached to the bottom bar. Switch tracks, change colour, size or delay, or drop a subtitle file on the video. Click the numeric values to reset them. Manual delay disables auto-sync for that player session until switched back on.
-- Click **Resume** in Recently Watched to continue from three seconds before your saved position. Use the **…** menu to start over, choose a source or remove the title. Older entries may need one source selection.
+- When you go back, Shelf saves your source and position together. Click **Resume** to continue at the saved time. If Shelf can’t find the original source or an older entry only has a time, confirm the suggestion or click **Choose another**. Use **…** to start over, change sources or remove the title.
 
 | Episodes and source selection | Playback and subtitles |
 |---|---|

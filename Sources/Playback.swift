@@ -37,6 +37,50 @@ struct Entry: Codable, Identifiable {
     var timestamp: String { String(format: "%d:%02d:%02d",position/3600,position/60%60,position%60) }
 }
 
+// A matching provider and fingerprint are the only path to automatic playback.
+// Legacy history and expired links always need a new, explicit choice.
+enum ResumeLookup {
+    case exact(Stream)
+    case suggest(Stream)
+    case unavailable(String)
+
+    typealias Lookup = @Sendable (String, String, StreamAddon) async throws -> [Stream]
+
+    static func resolve(_ entry: Entry, providers: [StreamAddon],
+                        load: @escaping Lookup = { try await AddonAPI.streams($0, kind:$1, addon:$2) }) async throws -> Self {
+        let movie = entry.movie
+        let eligible = providers.filter { $0.accepts(movie.kind, movie.streamID) }
+        guard !eligible.isEmpty else { return .unavailable("Enable a stream add-on for this title.") }
+        var batches = Array(repeating:[Stream](),count:eligible.count)
+        let original = eligible.firstIndex { $0.id == entry.source?.provider }
+        if let original, let source = entry.source {
+            try Task.checkCancellation()
+            batches[original] = (try? await load(movie.streamID,movie.kind,eligible[original])) ?? []
+            try Task.checkCancellation()
+            if let match = batches[original].first(where:source.matches) { return .exact(match) }
+        }
+        try Task.checkCancellation()
+        await withTaskGroup(of:(Int,[Stream]).self) { group in
+            for (i,provider) in eligible.enumerated() where i != original {
+                group.addTask { (i,(try? await load(movie.streamID,movie.kind,provider)) ?? []) }
+            }
+            for await (i,streams) in group { batches[i] = streams }
+        }
+        try Task.checkCancellation()
+        let choices = batches.flatMap { $0 }
+        guard let best = StreamList.fastest(choices) else {
+            return .unavailable("No streams available right now. Try again or check your add-ons.")
+        }
+        return .suggest(best)
+    }
+}
+
+struct ResumeOffer {
+    let entry: Entry
+    let fromStart: Bool
+    let result: ResumeLookup
+}
+
 @MainActor final class Library: ObservableObject {
     @Published var saved: [Movie] = load("saved") {
         didSet { Self.write(saved,"saved") }
@@ -61,7 +105,7 @@ struct Entry: Codable, Identifiable {
     }
     func progress(_ movie: Movie) -> Entry? { recent.first { !$0.finished && $0.id == movie.id && (movie.episode == nil || $0.movie.streamID == movie.streamID) } }
     func remember(_ entry: Entry) {
-        guard entry.position >= 5 else { return }
+        guard entry.position > 0 else { return }
         if entry.movie.kind == "series", entry.movie.episode != nil, entry.fraction >= 0.97,
            !watchedEpisodes.contains(entry.movie.streamID) {
             watchedEpisodes.append(entry.movie.streamID)
@@ -234,7 +278,7 @@ struct PlayerTrack: Identifiable {
         self.release = release
         self.movie = movie
         self.library = library
-        startAt = resume ? max(0,(library.progress(movie)?.position ?? 0) - 3) : 0
+        startAt = resume ? max(0,library.progress(movie)?.position ?? 0) : 0
     }
 
     func start() {
@@ -259,7 +303,7 @@ struct PlayerTrack: Identifiable {
     }
 
     private func save() {
-        guard duration > 0, lastPosition > 0 else { return }
+        guard restart != nil, duration > 0, lastPosition > 0 else { return }
         savedAt = Int(lastPosition)
         library.remember(Entry(movie:movie,position:savedAt,duration:Int(duration),source:resumeSource))
     }
@@ -369,7 +413,8 @@ struct PlayerTrack: Identifiable {
                 position = number
                 lastUpdate = now
             }
-            if abs(Int(number)-savedAt) >= 15 { save() }
+            // Save the first playable second, then checkpoint and flush again on Back.
+            if (savedAt == 0 && number >= 1) || abs(Int(number)-savedAt) >= 15 { save() }
         case "duration" where number > 0: duration = number
         case "pause": paused = n?.boolValue ?? false
         case "paused-for-cache" where restart != nil: status = n?.boolValue == true ? "Buffering…" : ""

@@ -94,13 +94,58 @@ import SwiftUI
             print("seek-ms",Int(1000*(p.restart!-seek)))
         }
     }
+    static func checkResumeLookup() async throws {
+        let url = URL(string:"https://example.org/manifest.json")!
+        let manifest = Data(#"{"name":"Test","id":"org.example","resources":["stream"],"types":["movie","series"]}"#.utf8)
+        let original = try StreamAddon.parse(manifest,at:url,remember:true)
+        let second = try StreamAddon.parse(manifest,at:url,remember:true)
+        var episode = sample
+        episode.type = "series"
+        episode.season = 2
+        episode.episode = 4
+        let chosen = Stream(name:nil,title:"👤 5",description:nil,infoHash:stream.infoHash,url:nil,fileIdx:1,addonID:original.id)
+        let fast = Stream(name:nil,title:"👤 150",description:nil,infoHash:stream.infoHash,url:nil,fileIdx:2,addonID:original.id)
+        let rows: ResumeLookup.Lookup = { video, kind, provider in
+            precondition(video == "local:2:4" && kind == "series" && provider.id == original.id)
+            return [fast,chosen]
+        }
+        let old = Entry(movie:episode,position:9,duration:14)
+        var recent = old
+        recent.source = ResumeSource(chosen)
+        let saved = recent
+        guard case .exact(let exact) = try await ResumeLookup.resolve(saved,providers:[second,original],load:rows),
+              exact.fileIdx == 1 else { throw Failure("Did not prioritize original file") }
+        guard case .suggest(let suggestion) = try await ResumeLookup.resolve(old,providers:[original],load:rows),
+              suggestion.fileIdx == 2 else { throw Failure("Missing Fast start confirmation") }
+        guard case .suggest = try await ResumeLookup.resolve(saved,providers:[original],load:{_,_,_ in [fast]}) else {
+            throw Failure("Changed file must require confirmation")
+        }
+        var disabled = original
+        disabled.enabled = false
+        guard case .unavailable = try await ResumeLookup.resolve(saved,providers:[disabled],load:{_,_,_ in
+            fatalError("Disabled provider queried")
+        }) else { throw Failure("Ignored disabled provider") }
+        guard case .unavailable = try await ResumeLookup.resolve(old,providers:[original],load:{_,_,_ in
+            throw Failure("offline")
+        }) else { throw Failure("Missing unavailable state") }
+        let task = Task { try await ResumeLookup.resolve(saved,providers:[original],load:rows) }
+        task.cancel()
+        do { _ = try await task.value; throw Failure("Cancelled resume produced a source") }
+        catch is CancellationError {}
+        print("Exact episode, fallback, confirmation, disabled provider, errors and cancellation passed")
+    }
     static func loopback() async throws {
+        try await checkResumeLookup()
         let t = now
         playback.start(sample,stream,false,library)
         guard let p = playback.session else { throw Failure("No playback") }
         show(p)
         try await loaded(p,t)
-        try await wait("play") { p.position > 0.4 }
+        try await wait("initial source checkpoint") {
+            library.progress(sample)?.source?.matches(stream) == true
+        }
+        guard let early = Library().progress(sample), (1..<5).contains(early.position),
+              early.source?.matches(stream) == true else { throw Failure("Missing early source and position") }
         let view = PlayerView(player:p)
         func key(_ code: UInt16, _ chars: String = "") throws {
             guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],
@@ -157,7 +202,8 @@ import SwiftUI
         try await wait("controls") { p.sid == 0 && p.autoSync && p.speed == 1.25 && p.volume == 25 }
         p.togglePause()
         try await wait("unpause") { p.position > 7 }
-        playback.stop()
+        try key(53)
+        guard playback.session == nil else { throw Failure("Back did not close playback") }
         guard let recent = library.progress(sample), recent.position >= 7 else { throw Failure("Missing history") }
         let restored = Library()
         guard let previous = restored.progress(sample), previous.source?.matches(stream) == true else {
@@ -178,7 +224,8 @@ import SwiftUI
         playback.start(sample,stream,true,restored)
         guard let second = playback.session else { throw Failure("No resumed session") }
         show(second)
-        try await wait("resume") { second.position >= Double(recent.position - 3) && second.restart != nil }
+        try await wait("resume") { second.restart != nil && second.firstFrame != nil && second.position > 0 }
+        guard abs(second.position - Double(recent.position)) < 1 else { throw Failure("Wrong resume time") }
         second.seek(13)
         try await wait("EOF") { playback.session == nil }
         guard restored.progress(sample) == nil, restored.recent.first?.finished == true, playback.error == nil else { throw Failure("Unexpected EOF state") }

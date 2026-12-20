@@ -34,6 +34,7 @@ struct Home: View {
     @State private var error: String?
     @State private var selected: Movie?
     @State private var resuming: String?
+    @State private var offer: ResumeOffer?
     @State private var restartID: String?
     @State private var resumeTask: Task<Void,Never>?
     @State private var settings = false
@@ -168,31 +169,38 @@ struct Home: View {
         resumeTask?.cancel()
         resumeTask = nil
         resuming = nil
+        offer = nil
     }
+
     private func playRecent(_ entry: Entry, fromStart: Bool) {
         cancelResume()
-        let movie = entry.movie
-        guard let source = entry.source,
-              let provider = addons.items.first(where:{ $0.id == source.provider && $0.accepts(movie.kind,movie.streamID) }) else {
-            restartID = fromStart ? movie.streamID : nil
-            selected = movie
-            return
-        }
+        let providers = addons.items
         resuming = entry.id
         resumeTask = Task {
-            let rows = try? await AddonAPI.streams(movie.streamID,kind:movie.kind,addon:provider)
-            guard !Task.isCancelled else { return }
+            guard let result = try? await ResumeLookup.resolve(entry,providers:providers),
+                  !Task.isCancelled else { return }
             resuming = nil
             resumeTask = nil
-            guard playback.session == nil, selected == nil, !settings,
-                  library.recent.contains(where:{ $0.movie.streamID == movie.streamID }) else { return }
-            if let match = rows?.first(where:source.matches), addons.items.contains(provider) {
-                playback.start(movie,match,!fromStart,library)
+            guard playback.session == nil, selected == nil, !settings, providers == addons.items,
+                  library.recent.contains(where:{ $0.movie.streamID == entry.movie.streamID }) else { return }
+            if case .exact(let match) = result {
+                playback.start(entry.movie,match,!fromStart,library)
             } else {
-                restartID = fromStart ? movie.streamID : nil
-                selected = movie
+                offer = ResumeOffer(entry:entry,fromStart:fromStart,result:result)
             }
         }
+    }
+
+    private func confirm(_ choice: ResumeOffer) {
+        guard offer?.entry.movie.streamID == choice.entry.movie.streamID else { return }
+        cancelResume()
+        guard case .suggest(let stream) = choice.result else { settings = true; return }
+        let movie = choice.entry.movie
+        guard playback.session == nil, selected == nil, !settings,
+              library.recent.contains(where:{ $0.movie.streamID == movie.streamID }),
+              addons.items.contains(where:{ $0.id == stream.addonID && $0.accepts(movie.kind,movie.streamID) })
+        else { return }
+        playback.start(movie,stream,!choice.fromStart,library)
     }
 
     private var recentRow: some View {
@@ -202,9 +210,14 @@ struct Home: View {
                 LazyHStack(spacing:14) {
                     ForEach(library.recent) { entry in
                         RecentCard(entry:entry,busy:resuming == entry.id,
+                            offer:offer?.entry.id == entry.id ? offer : nil, confirm:confirm,
                             play:{ start in playRecent(entry,fromStart:start) },
                             cancel:cancelResume,
-                            details:{ cancelResume(); selected = entry.movie },
+                            details:{
+                                restartID = offer?.entry.id == entry.id && offer?.fromStart == true ? entry.movie.streamID : nil
+                                cancelResume()
+                                selected = entry.movie
+                            },
                             remove:{
                                 cancelResume()
                                 library.recent.removeAll { $0.id == entry.id }
@@ -310,6 +323,7 @@ struct Home: View {
         .onChange(of:search) { cancelResume() }
         .onChange(of:saved) { cancelResume() }
         .onChange(of:kind) { cancelResume() }
+        .onChange(of:addons.items) { cancelResume() }
         .onChange(of:settings) { cancelResume() }
         .onChange(of:selected) { cancelResume() }
         .onDisappear { cancelResume() }

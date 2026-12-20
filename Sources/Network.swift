@@ -126,6 +126,17 @@ struct StreamList {
             else { score = seeders == 0 ? -2 : -1 }
         }
     }
+    // Reuse Fast start scoring without sorting four full lists for a single pick.
+    static func fastest(_ streams: [Stream]) -> Stream? {
+        var best: Stream?
+        var score = -Double.infinity
+        for stream in streams {
+            let candidate = Row(stream).score
+            if candidate > score { best = stream; score = candidate }
+        }
+        return best
+    }
+
     private let rows: [Row]
     private let fast, seeded, smallest, largest: [Int]
     let qualities: [String]

@@ -2,7 +2,7 @@
 
 **Find a movie, pick a stream and press play.** A native player for Apple silicon Macs and Android TV with movie and series catalogs, user-installed stream add-ons and local watch history.
 
-[Download Shelf 0.6.5 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.5/Shelf-0.6.5-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
+[Download Shelf 0.6.6 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.6/Shelf-0.6.6-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
 
 ## Lawful use only
 
@@ -40,7 +40,7 @@ Catalog and provider requests reveal your IP and the requested title or episode.
 
 Shelf requires an Apple silicon Mac running macOS 15 or later. The **11.1 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
 
-1. Download the DMG and checksum from the [0.6.5 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.5). In the download folder, run `shasum -a 256 -c Shelf-0.6.5-arm64.dmg.sha256`.
+1. Download the DMG and checksum from the [0.6.6 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.6). In the download folder, run `shasum -a 256 -c Shelf-0.6.6-arm64.dmg.sha256`.
 2. Open the image and drag Shelf into Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks it, check the source and checksum and review [Apple’s instructions](https://support.apple.com/en-us/102445).
 3. Launch Shelf from Applications. Choose **Connect add-on** or browse the catalog first. Upgrading preserves your library and saved add-ons. Shelf 0.6 leaves any previous standalone player installation in place.
 
@@ -58,7 +58,7 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 
 **Privacy.** Catalog and artwork services see requests and your IP address. With peer-to-peer sources, discovery can expose your IP to other devices. Selecting a source can also reveal the file identifier to peers and trackers. Your watch history and saved titles stay on your Mac.
 
-## Watch on Mac in 0.6.5
+## Watch on Mac in 0.6.6
 
 - Choose **Movies** or **TV Shows**. Search by name or IMDb ID with **⌘F**. Adjust Local–Global, change your region or shuffle. Ranking uses ratings, genre variety, daily rotation, Saved and Continue Watching.
 - Open a title for the synopsis, cast, IMDb link, seasons and episodes. Combine quality and size filters. Each size band includes its lower limit. Sources without a size appear under **All sizes** and **Unknown size**. Choose **Smallest first** or **Largest first** to sort known sizes and leave unknown ones at the end. **Fast start** balances reported seeders and file size and puts direct HTTPS options first. The MiB/s number estimates the average speed a release needs. Hover to see the provider’s full text.

@@ -15,7 +15,9 @@ struct Art: View {
             } else {
                 Image(systemName:"film").font(.title).foregroundStyle(.white.opacity(0.2))
             }
-        }.clipped().task(id:url) {
+        }
+        // A scaled-to-fill image can extend past its crop. Keep poster taps inside the frame.
+        .clipped().contentShape(Rectangle()).task(id:url) {
             image = nil
             let item = await Artwork.shared.image(url,size:size)
             if !Task.isCancelled { image = item }
@@ -117,8 +119,10 @@ struct Feature: View {
     let action: () -> Void
     var body: some View {
         ZStack(alignment:.leading) {
-            Art(url:movie.background,size:1440)
+            // On wide windows the uncropped backdrop reaches into Recently Watched.
+            Art(url:movie.background,size:1440).allowsHitTesting(false)
             LinearGradient(colors:[Color.black.opacity(0.93),.black.opacity(0.73),.black.opacity(0.11),.clear],startPoint:.leading,endPoint:.trailing)
+                .allowsHitTesting(false)
             VStack(alignment:.leading,spacing:12) {
                 Text("SPOTLIGHT").tracking(2.5).font(.system(size:11,weight:.bold)).foregroundStyle(amber)
                 Text(movie.name).font(.system(size:38,weight:.bold,design:.rounded)).lineLimit(2).minimumScaleFactor(0.7)
@@ -230,7 +234,7 @@ struct RecentCard: View {
                     }.help(entry.movie.playbackTitle)
                     Spacer(minLength:0)
                     Menu { options } label: {
-                        Image(systemName:"ellipsis").frame(width:22,height:20)
+                        Image(systemName:"ellipsis").frame(width:22,height:20).contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         .accessibilityLabel("More options for " + entry.movie.name)
                 }

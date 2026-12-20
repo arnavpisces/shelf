@@ -32,6 +32,13 @@ internal fun JSONObject.str(k: String) = (opt(k) as? String)?.trim().orEmpty()
 internal data class Episode(val season: Int, val number: Int, val title: String)
 internal data class Film(val id: String, val kind: String, val name: String, val poster: String,
     val backdrop: String, val facts: String, val plot: String, val cast: String, val episodes: List<Episode>) {
+    // Catalog episodes are sorted and filtered for release date. Keep specials
+    // separate so a series finale never leads to a season-zero bonus.
+    fun nextAfter(current: Episode): Episode? = episodes.firstOrNull {
+        (it.season == 0) == (current.season == 0) &&
+            (it.season > current.season || it.season == current.season && it.number > current.number)
+    }
+
     fun video(e: Episode?) = if (e == null) id else "$id:${e.season}:${e.number}"
 }
 internal data class Option(val provider: String, val title: String, val link: String, val hash: String,
@@ -129,9 +136,9 @@ internal object Catalog {
         val extra = if (query.isBlank()) "" else "/search=" + Uri.encode(query)
         return json("$base/catalog/$kind/top$extra.json").optJSONArray("metas").items().mapNotNull { film(it,kind) }
     }
-    fun detail(kind: String, key: String): Film {
+    fun detail(kind: String, key: String, catalog: String = base): Film {
         require(id.matches(key))
-        val m=json("$base/meta/$kind/$key.json").getJSONObject("meta")
+        val m=json("$catalog/meta/$kind/$key.json").getJSONObject("meta")
         require(m.str("type").isBlank() || m.str("type")==kind)
         return requireNotNull(film(m,kind)).also {
             require(it.id == key)

@@ -41,6 +41,7 @@ internal class Browser(private val a: MainActivity, private val history: History
     private var query = ""
     private var selected = 0
     private var historyFocus = 0
+    private var playbackSeries: Film? = null
     private var restartVideo: String? = null
     @Volatile private var screen = 0
     private var previous: (() -> Unit)? = null
@@ -629,6 +630,7 @@ internal class Browser(private val a: MainActivity, private val history: History
     }
     private fun results(f:Film,e:Episode?,all:List<Option>,failed:Int,small:Boolean=false,quality:String="",index:Int=0,limit:Int=0) {
         val col=split(f) { if(e==null) filmPage(f) else if(f.episodes.size<=1) home() else episodes(f,e) }
+        if (fixture && e != null) android.util.Log.i("ShelfTest", "sources ready=" + f.video(e))
         val title=if(e==null) f.name else "${f.name}   S${e.season} E${e.number}   ·   ${e.title}"
         val choices=all.filter { (quality.isBlank() || it.quality==quality) &&
                 (limit==0 || it.gb>0 && it.gb<=limit) }
@@ -679,7 +681,7 @@ internal class Browser(private val a: MainActivity, private val history: History
         fetch({
             val base="http://127.0.0.1:$api/"
             val addon=Addon(base+"manifest.json",org.json.JSONObject(Catalog.bytes(base+"manifest.json").toString(Charsets.UTF_8)))
-            val f=requireNotNull(Catalog.film(org.json.JSONObject(Catalog.bytes(base+"meta/series/tt0000001.json").toString(Charsets.UTF_8)).getJSONObject("meta"),"series"))
+            val f=Catalog.detail("series","tt0000001",base.removeSuffix("/"))
             val e=f.episodes.first()
             require(addon.accepts(f.kind,f.video(e)))
             val sources=Catalog.options(addon,f.kind,f.video(e)).filter {it.link.isEmpty()}
@@ -692,6 +694,7 @@ internal class Browser(private val a: MainActivity, private val history: History
                 catalogs["movie" to ""]=listOf(f)
                 tab=0
                 fixture=true
+                fixtureApi=api
                 fixturePort=port
                 restartVideo=f.video(e)
                 results(f,e,options,0)
@@ -699,10 +702,12 @@ internal class Browser(private val a: MainActivity, private val history: History
             }.onFailure { note.text="Test source failed" }
         }
     }
+    private var fixtureApi=0
     private var fixturePort=0
     private fun start(opt:Option,f:Film,e:Episode?) {
         if(stopped) return
         val title=if(e==null) f.name else f.name+"   S"+e.season+" E"+e.number+"   ·   "+e.title
+        playbackSeries = f.takeIf { e != null && it.episodes.size > 1 }
         val item=Watch(f.copy(episodes=listOfNotNull(e)),e,opt.providerKey,digest(opt.identity),opt.link.isEmpty())
         val restart=restartVideo==item.video
         restartVideo=null
@@ -751,6 +756,32 @@ internal class Browser(private val a: MainActivity, private val history: History
             }
         }
     }
+    fun findNext(item: Watch, ready: (Film, Episode) -> Unit) {
+        val current = item.episode ?: return
+        fun resolve(show: Film) {
+            val next = show.nextAfter(current)
+            if (fixture) android.util.Log.i("ShelfTest", "next available=" + (next?.let { show.video(it) } ?: "none"))
+            if (next != null) ready(show, next)
+        }
+        val known = playbackSeries?.takeIf { it.id == item.film.id }
+        if (known != null) return resolve(known)
+
+        // History only stores the saved episode. Refresh the catalog off the
+        // playback path. No stream provider is queried until the user asks.
+        val catalog = if (fixture) "http://127.0.0.1:$fixtureApi" else Catalog.base
+        fetch({ Catalog.detail("series", item.film.id, catalog) }) { result ->
+            result.getOrNull()?.let(::resolve)
+        }
+    }
+
+    fun nextSources(show: Film, next: Episode) {
+        endPeer()
+        restore = null
+        playbackSeries = null
+        restartVideo = null
+        sources(show, next)
+    }
+
     fun transfer(): String {
         if(peer==0L) return ""
         val fields=Peer.transfer(peer).split(" ")
@@ -767,7 +798,7 @@ internal class Browser(private val a: MainActivity, private val history: History
     fun reset() {
         endPeer()
         screen++
-        previous=null;restore=null;fixture=false;fixturePort=0
+        previous=null;restore=null;playbackSeries=null;fixture=false;fixturePort=0
     }
     fun back():Boolean {
         val go=previous ?: return false

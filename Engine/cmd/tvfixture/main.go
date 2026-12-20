@@ -54,11 +54,14 @@ func main() {
 		fmt.Fprint(w, `{"id":"fixture","name":"Fixture","resources":[{"name":"stream","types":["series"],"idPrefixes":["tt"]}]}`)
 	})
 	mux.HandleFunc("/meta/series/tt0000001.json", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"meta":{"id":"tt0000001","name":"Shelf test","videos":[{"season":2,"episode":3,"title":"Studio"}]}}`)
+		fmt.Fprint(w, `{"meta":{"id":"tt0000001","name":"Shelf test","videos":[{"season":2,"episode":3,"title":"Studio"},{"season":3,"episode":1,"title":"Finale"},{"season":2,"episode":4,"title":"Encore"},{"season":3,"episode":2,"title":"Later","released":"2999-01-01T00:00:00Z"},{"season":0,"episode":1,"title":"Special"}]}}`)
 	})
-	mux.HandleFunc("/stream/series/tt0000001:2:3.json", func(w http.ResponseWriter, _ *http.Request) {
+	streams := func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, `{"streams":[{"name":"Fixture 1080p","title":"Studio\\n👤 12 💾 30 MB","infoHash":"%s","fileIdx":1},{"infoHash":"invalid","fileIdx":-1}]}`, mi.HashInfoBytes().HexString())
-	})
+	}
+	for _, id := range []string{"2:3", "2:4", "3:1"} {
+		mux.HandleFunc("/stream/series/tt0000001:"+id+".json", streams)
+	}
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
 	check(e)
 	defer ln.Close()

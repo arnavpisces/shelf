@@ -87,7 +87,8 @@ with contextlib.ExitStack() as cleanup:
     log = tv.wait_for("stop pos=")
     position = int(re.search(r"stop pos=(\d+)",log)[1])
     assert position > 10000, log
-    tv.key("BACK")
+    tv.key("BACK")  # sources to episodes
+    tv.key("BACK")  # episodes to home
     tv.wait_for("recent ready")
     tv.since = tv.adb("shell",r"date +%m-%d\ %H:%M:%S.%3N")
     tv.key("DPAD_CENTER")
@@ -95,5 +96,40 @@ with contextlib.ExitStack() as cleanup:
     resumed = int(re.search(r"firstMs=\d+ video=.*? position=(\d+)",log)[1])
     assert abs(resumed-position) < 1500, log
     print("Recently Watched, saved and resumed (ms)",position,resumed,flush=True)
+    if tv.args.clips == ["next"]:
+        tv.wait_for("next available=tt0000001:2:4")
+        tv.key("DPAD_CENTER")
+        tv.wait_for("play=false")
+        tv.key("DPAD_CENTER")
+        tv.wait_for("play=true")
+        for destination, following, key in [
+            ("2:4", "tt0000001:3:1", "hold"),
+            ("3:1", "none", "MEDIA_NEXT"),
+        ]:
+            tv.since = tv.adb("shell", r"date +%m-%d\ %H:%M:%S.%3N")
+            if key == "hold":
+                if "io.shelf.tv.benchmark/" not in tv.adb("shell","dumpsys window | grep mCurrentFocus"):
+                    raise RuntimeError("Shelf lost focus")
+                tv.adb("shell","input","keyevent","--longpress","KEYCODE_DPAD_CENTER")
+            else:
+                tv.key(key)
+            tv.wait_for("sources ready=tt0000001:"+destination)
+            time.sleep(.8)
+            log = tv.messages()
+            # The previous video may still report frame counts while the key
+            # travels over ADB. Only frames after it stops indicate autoplay.
+            old, stopped, after = log.partition("stop pos=")
+            assert stopped and "play=false" not in old and "firstMs=" not in after, log
+            assert "sources ready=tt0000001:"+destination in after, log
+            tv.since = tv.adb("shell", r"date +%m-%d\ %H:%M:%S.%3N")
+            tv.key("DPAD_CENTER")
+            tv.wait_for("firstMs=",35)
+            tv.wait_for("next available="+following)
+            print("Picked source for", destination, "next", following, flush=True)
+        tv.key("MEDIA_NEXT")
+        time.sleep(.6)
+        assert "sources ready=" not in tv.messages().split("next available=none")[-1]
+        tv.key("BACK")  # sources
+        tv.key("BACK")  # episodes
     tv.key("BACK")
     tv.wait_for("recent ready")

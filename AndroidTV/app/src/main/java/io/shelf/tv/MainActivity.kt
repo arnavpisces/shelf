@@ -55,6 +55,9 @@ class MainActivity : Activity() {
     private lateinit var bar: LinearLayout
     private lateinit var clock: TextView
     private lateinit var action: TextView
+    private lateinit var nextButton: TextView
+    private var nextPress = false
+    private var held = false
     private lateinit var message: TextView
     private lateinit var progress: ProgressBar
     private var sheet: View? = null
@@ -290,7 +293,21 @@ class MainActivity : Activity() {
         progress = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { max=10000 }
         bar.addView(clock)
         bar.addView(progress, LinearLayout.LayoutParams(-1,dp(14)))
-        bar.addView(action)
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        controls.addView(action, LinearLayout.LayoutParams(0,-2,1f))
+        nextButton = label("",15f).apply {
+            visibility = View.GONE
+            gravity = Gravity.CENTER
+            setPadding(dp(14),0,dp(14),0)
+            background = box(0xe62a2828.toInt())
+            val icon = getDrawable(android.R.drawable.ic_media_next)?.mutate()
+            icon?.setTint(amber)
+            icon?.setBounds(0,0,dp(21),dp(21))
+            setCompoundDrawablesRelative(icon,null,null,null)
+            compoundDrawablePadding = dp(7)
+        }
+        controls.addView(nextButton, LinearLayout.LayoutParams(-2,dp(38)).apply { topMargin=dp(8) })
+        bar.addView(controls)
         bar.visibility = View.GONE
         stage.addView(bar,rect(-1,-2,Gravity.BOTTOM))
         setContentView(stage)
@@ -318,6 +335,21 @@ class MainActivity : Activity() {
             })
         session = player
         player.start(lastPosition,resume)
+        watching?.takeIf { it.episode != null }?.let { item ->
+            browser.findNext(item) { show, next ->
+                if (session === player) {
+                    nextButton.text = "Next episode   S${next.season} E${next.number}    ·    Hold OK"
+                    nextButton.setOnClickListener {
+                        if (session === player && !error) {
+                            stopPlayer()
+                            source = null
+                            browser.nextSources(show, next)
+                        }
+                    }
+                    nextButton.visibility = View.VISIBLE
+                }
+            }
+        }
         if (!test) show()
         ui.post(tick)
     }
@@ -352,6 +384,7 @@ class MainActivity : Activity() {
         resume = p.playing
         ui.removeCallbacksAndMessages(null)
         session = null
+        nextPress = false
         p.close()
         sheet = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -482,6 +515,46 @@ class MainActivity : Activity() {
         (focus ?: selected ?: entries.getChildAt(0))?.requestFocus()
     }
 
+    // A short press keeps the usual play/pause or retry action. Commit on
+    // release so a held key cannot also select the first source on the next page.
+    private val highlightNext = Runnable {
+        if (nextPress) {
+            held = true
+            nextButton.background = box(amber)
+            nextButton.setTextColor(ink)
+            nextButton.compoundDrawablesRelative[0]?.setTint(ink)
+        }
+    }
+
+    private fun nextKey(event: KeyEvent, player: Playback): Boolean {
+        if (event.keyCode == KEYCODE_MEDIA_NEXT) {
+            if (event.action == ACTION_DOWN && event.repeatCount == 0) nextButton.performClick()
+            return true
+        }
+        if (event.action == ACTION_DOWN) {
+            if (event.repeatCount == 0) {
+                nextPress = true
+                held = false
+                show()
+                ui.removeCallbacks(hideLater)
+                ui.postDelayed(highlightNext, ViewConfiguration.getLongPressTimeout().toLong())
+            } else if (event.isLongPress) highlightNext.run()
+        } else if (event.action == ACTION_UP && nextPress) {
+            ui.removeCallbacks(highlightNext)
+            nextPress = false
+            if (!event.isCanceled && held) {
+                nextButton.performClick()
+            } else {
+                nextButton.background = box(0xe62a2828.toInt())
+                nextButton.setTextColor(Color.WHITE)
+                nextButton.compoundDrawablesRelative[0]?.setTint(amber)
+                if (!event.isCanceled && !player.handleStall(true,false)) player.setPlaying(!player.playing)
+                show()
+            }
+        }
+        return true
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val p = session ?: return super.dispatchKeyEvent(event)
         val code = event.keyCode
@@ -493,6 +566,8 @@ class MainActivity : Activity() {
             }
             return true
         }
+        if (!error && nextButton.visibility == View.VISIBLE && (ok || code == KEYCODE_MEDIA_NEXT))
+            return nextKey(event,p)
         if (event.action != ACTION_DOWN) return if (ok) true else super.dispatchKeyEvent(event)
         if (code == KEYCODE_BACK) { leave(); return true }
         if (error) {

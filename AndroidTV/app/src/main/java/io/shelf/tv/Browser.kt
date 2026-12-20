@@ -149,6 +149,7 @@ internal class Browser(private val a: MainActivity, private val history: History
     }
     private var checkedBookmarks = false
     fun home() {
+        playbackSeries=null
         restartVideo=null
         val col=render(if(tab!=0) ({ tab=0;selected=0;home() }) else null)
         val nav=stack(true).apply { gravity=Gravity.CENTER_VERTICAL }
@@ -308,7 +309,7 @@ internal class Browser(private val a: MainActivity, private val history: History
         val f=item.film
         val e=item.episode
         restartVideo=if(restart) item.video else null
-        val col=split(f,false,::home)
+        val col=split(f,false) { if(e==null) home() else returnToEpisodes(f,e) }
         col.addView(text(if(restart) "Opening video…" else "Resuming…",22))
         val other=button("Choose source") { sources(f,e) }
         col.addView(other,lp(220,42).apply {topMargin=d(16)})
@@ -326,7 +327,7 @@ internal class Browser(private val a: MainActivity, private val history: History
                     Toast.makeText(a,"Choose another source to continue",Toast.LENGTH_SHORT).show()
                     sources(f,e)
                 } else {
-                    restore={ home() }
+                    restore=if(e==null) ::home else null
                     start(exact,f,e)
                 }
             }
@@ -575,6 +576,32 @@ internal class Browser(private val a: MainActivity, private val history: History
         col.addView(list,lp(-1,0,1f).apply {topMargin=d(10)})
         list.setSelection(index);list.requestFocus()
     }
+    private fun fetchSeries(f: Film, ready: (Film) -> Unit) {
+        val catalog = if (fixture) "http://127.0.0.1:$fixtureApi" else Catalog.base
+        fetch({ Catalog.detail("series", f.id, catalog) }) { result ->
+            result.getOrNull()?.let(ready)
+        }
+    }
+
+    private fun returnToEpisodes(f: Film, current: Episode) {
+        restartVideo = null
+        // History only stores one episode. Reuse the series loaded for Next
+        // and match by number even when the catalog has renamed the episode.
+        val known = playbackSeries?.takeIf { it.id == f.id } ?: f.takeIf { it.episodes.size > 1 }
+        fun display(show: Film) {
+            val match = show.episodes.find { it.season == current.season && it.number == current.number }
+            if (match != null) episodes(show, match)
+            else episodes(show.copy(episodes = show.episodes + current), current)
+        }
+        display(known ?: f)
+        // Early Back or an offline resume must still present a selectable row.
+        // fetch ignores late results once the user leaves this screen.
+        if (known == null) fetchSeries(f) { show ->
+            playbackSeries = show
+            display(show)
+        }
+    }
+
     private fun episodes(f:Film,e:Episode) {
         val col=split(f,back=::home)
         val seasons=f.episodes.distinctBy { it.season }
@@ -589,7 +616,7 @@ internal class Browser(private val a: MainActivity, private val history: History
 
     private fun sources(f:Film,e:Episode?) {
         val video=f.video(e)
-        val col=split(f) { if(e==null) filmPage(f) else if(f.episodes.size<=1) home() else episodes(f,e) }
+        val col=split(f) { if(e==null) filmPage(f) else returnToEpisodes(f,e) }
         val enabled=providers.orEmpty().filter { it.accepts(f.kind,video) }
         if(enabled.isEmpty()) {
             col.addView(text("Connect a stream provider",28))
@@ -629,7 +656,7 @@ internal class Browser(private val a: MainActivity, private val history: History
         }
     }
     private fun results(f:Film,e:Episode?,all:List<Option>,failed:Int,small:Boolean=false,quality:String="",index:Int=0,limit:Int=0) {
-        val col=split(f) { if(e==null) filmPage(f) else if(f.episodes.size<=1) home() else episodes(f,e) }
+        val col=split(f) { if(e==null) filmPage(f) else returnToEpisodes(f,e) }
         if (fixture && e != null) android.util.Log.i("ShelfTest", "sources ready=" + f.video(e))
         val title=if(e==null) f.name else "${f.name}   S${e.season} E${e.number}   ·   ${e.title}"
         val choices=all.filter { (quality.isBlank() || it.quality==quality) &&
@@ -708,6 +735,10 @@ internal class Browser(private val a: MainActivity, private val history: History
         if(stopped) return
         val title=if(e==null) f.name else f.name+"   S"+e.season+" E"+e.number+"   ·   "+e.title
         playbackSeries = f.takeIf { e != null && it.episodes.size > 1 }
+        // Back exits series playback to its episode picker, independent of
+        // how playback started. Keep the source list for the explicit button.
+        val chooseSource = restore ?: { sources(f,e) }
+        if (e != null) restore = { returnToEpisodes(f,e) }
         val item=Watch(f.copy(episodes=listOfNotNull(e)),e,opt.providerKey,digest(opt.identity),opt.link.isEmpty())
         val restart=restartVideo==item.video
         restartVideo=null
@@ -720,7 +751,11 @@ internal class Browser(private val a: MainActivity, private val history: History
         col.addView(text(title,34).apply {typeface=font;gravity=Gravity.CENTER})
         val note=text("Connecting to peers…",17,amber,2).apply {gravity=Gravity.CENTER}
         col.addView(note,lp(-1,64))
-        val back=button("Choose another source") { returnToList() }
+        val back=button("Choose another source") {
+            endPeer()
+            restore = null
+            chooseSource()
+        }
         col.addView(back);back.requestFocus()
         val token=screen
         waiting=true
@@ -768,9 +803,9 @@ internal class Browser(private val a: MainActivity, private val history: History
 
         // History only stores the saved episode. Refresh the catalog off the
         // playback path. No stream provider is queried until the user asks.
-        val catalog = if (fixture) "http://127.0.0.1:$fixtureApi" else Catalog.base
-        fetch({ Catalog.detail("series", item.film.id, catalog) }) { result ->
-            result.getOrNull()?.let(::resolve)
+        fetchSeries(item.film) { show ->
+            playbackSeries = show
+            resolve(show)
         }
     }
 

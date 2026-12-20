@@ -13,6 +13,21 @@ import device_test as tv
 release = threading.Event()
 
 
+def check_episode_picker(episode, reopen=False):
+    # The previous key was Back from playback. One OK must now request
+    # sources for this exact episode, without starting the stream.
+    tv.since = tv.adb("shell", r"date +%m-%d\ %H:%M:%S.%3N")
+    tv.key("DPAD_CENTER")
+    result = tv.wait_for("sources ready=tt0000001:" + episode)
+    assert "recent ready" not in result and "firstMs=" not in result, result
+    print("Back focused episode", episode, flush=True)
+    if reopen:
+        tv.key("DPAD_CENTER")
+        tv.wait_for("firstMs=", 35)
+    else:
+        tv.key("BACK")  # sources to episodes
+
+
 class DelayedSeed(socketserver.BaseRequestHandler):
     def handle(self):
         def copy(src, dest, delay=False):
@@ -87,7 +102,7 @@ with contextlib.ExitStack() as cleanup:
     log = tv.wait_for("stop pos=")
     position = int(re.search(r"stop pos=(\d+)",log)[1])
     assert position > 10000, log
-    tv.key("BACK")  # sources to episodes
+    check_episode_picker("2:3")
     tv.key("BACK")  # episodes to home
     tv.wait_for("recent ready")
     tv.since = tv.adb("shell",r"date +%m-%d\ %H:%M:%S.%3N")
@@ -96,7 +111,16 @@ with contextlib.ExitStack() as cleanup:
     resumed = int(re.search(r"firstMs=\d+ video=.*? position=(\d+)",log)[1])
     assert abs(resumed-position) < 1500, log
     print("Recently Watched, saved and resumed (ms)",position,resumed,flush=True)
+    tv.wait_for("next available=tt0000001:2:4")
+    tv.key("BACK")
+    tv.wait_for("stop pos=")
+    check_episode_picker("2:3")
+    tv.key("BACK")
+    tv.wait_for("recent ready")
     if tv.args.clips == ["next"]:
+        tv.since = tv.adb("shell", r"date +%m-%d\ %H:%M:%S.%3N")
+        tv.key("DPAD_CENTER")
+        tv.wait_for("firstMs=",35)
         tv.wait_for("next available=tt0000001:2:4")
         tv.key("DPAD_CENTER")
         tv.wait_for("play=false")
@@ -126,10 +150,16 @@ with contextlib.ExitStack() as cleanup:
             tv.wait_for("firstMs=",35)
             tv.wait_for("next available="+following)
             print("Picked source for", destination, "next", following, flush=True)
+            if destination == "2:4":
+                tv.key("BACK")
+                tv.wait_for("stop pos=")
+                check_episode_picker(destination, reopen=True)
+                tv.wait_for("next available="+following)
         tv.key("MEDIA_NEXT")
         time.sleep(.6)
         assert "sources ready=" not in tv.messages().split("next available=none")[-1]
-        tv.key("BACK")  # sources
-        tv.key("BACK")  # episodes
-    tv.key("BACK")
-    tv.wait_for("recent ready")
+        tv.key("BACK")
+        tv.wait_for("stop pos=")
+        check_episode_picker("3:1")
+        tv.key("BACK")
+        tv.wait_for("recent ready")

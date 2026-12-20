@@ -72,19 +72,21 @@ internal object Catalog {
         return url
     }
 
-    fun bytes(url: String, limit: Int = 4 shl 20): ByteArray {
+    fun bytes(url: String, limit: Int = 4 shl 20, redirects: Boolean = true): ByteArray {
         require(safe(url) || (BuildConfig.BUILD_TYPE == "benchmark" && url.startsWith("http://127.0.0.1:")))
         val c = URI(url).toURL().openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 6500
             c.readTimeout = 12000
             c.useCaches = false
+            c.instanceFollowRedirects = redirects
             c.setRequestProperty("User-Agent","ShelfTV/" + BuildConfig.VERSION_NAME)
             require(c.responseCode == 200 && c.contentLengthLong <= limit)
             return c.inputStream.use { input ->
                 val bytes = ByteArrayOutputStream()
                 val buffer = ByteArray(16384)
                 while (true) {
+                    if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
                     val n = input.read(buffer)
                     if (n < 0) break
                     require(bytes.size() + n <= limit)

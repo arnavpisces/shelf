@@ -14,6 +14,16 @@ import Foundation
         precondition(enriched.imdbURL?.absoluteString == "https://www.imdb.com/title/tt0497465/")
         let invalid = try row(#"{"id":"tt0497465/other","name":"Other"}"#)
         precondition(invalid.imdbURL == nil && invalid.enriched(with:details).cast == nil)
+        let episodes = try decoder.decode([Episode].self,from:Data(#"[{"season":1,"number":3},{"season":1,"episode":5},{"season":2,"episode":1,"name":"Start","thumbnail":"https://example.org/still.jpg"}]"#.utf8))
+        var series = saved
+        series.type = "series"
+        precondition(series.nextEpisode(in:episodes) == nil)
+        let current = series.selecting(episodes[0])
+        precondition(current.nextEpisode(in:episodes)?.index == 5)
+        let next = series.selecting(episodes[1]).nextEpisode(in:episodes)!
+        precondition(next.thumbnail != nil && series.selecting(next).streamID == "tt0497465:2:1")
+        precondition(series.selecting(next).nextEpisode(in:episodes) == nil)
+        precondition(saved.selecting(episodes[0]).nextEpisode(in:episodes) == nil)
         let data = try JSONEncoder().encode(enriched)
         let restored = try decoder.decode(Movie.self,from:data)
         precondition(restored == enriched)

@@ -15,6 +15,9 @@ struct Entry: Codable, Identifiable {
     @Published var recent: [Entry] = load("recent") {
         didSet { Self.write(recent,"recent") }
     }
+    @Published private(set) var watchedEpisodes: [String] = load("watchedEpisodes") {
+        didSet { Self.write(watchedEpisodes,"watchedEpisodes") }
+    }
     private static func load<T: Decodable>(_ key: String) -> [T] {
         guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
         return (try? JSONDecoder().decode([T].self,from:data)) ?? []
@@ -30,6 +33,10 @@ struct Entry: Codable, Identifiable {
     func progress(_ movie: Movie) -> Entry? { recent.first { $0.id == movie.id && (movie.episode == nil || $0.movie.streamID == movie.streamID) } }
     func remember(_ entry: Entry) {
         guard entry.position >= 5 else { return }
+        if entry.movie.kind == "series", entry.movie.episode != nil, entry.fraction >= 0.97,
+           !watchedEpisodes.contains(entry.movie.streamID) {
+            watchedEpisodes.append(entry.movie.streamID)
+        }
         var next = recent.filter { $0.id != entry.id }
         if entry.fraction < 0.97 { next.insert(entry,at:0) }
         recent = Array(next.prefix(40))

@@ -37,6 +37,6 @@ with contextlib.ExitStack() as cleanup:
     time.sleep(.7)
     tv.key("DPAD_LEFT")
     tv.wait_for(r"(?s)seekMs=.*seekMs=")
-    print([s.strip() for s in tv.adb("shell","dumpsys meminfo io.shelf.tv").splitlines() if "TOTAL PSS" in s])
+    print([s.strip() for s in tv.adb("shell","dumpsys meminfo io.shelf.tv.benchmark").splitlines() if "TOTAL PSS" in s])
     tv.key("BACK")
     print(tv.wait_for("stop pos="))

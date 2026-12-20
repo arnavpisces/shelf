@@ -1,4 +1,4 @@
-"""Run against an installed debug APK on the selected TV. No external server or media."""
+"""Run against an installed benchmark APK on the selected TV. No external server or media."""
 import argparse
 import contextlib
 import http.server
@@ -10,7 +10,7 @@ import threading
 import time
 
 root = pathlib.Path(__file__).resolve().parents[1] / "build" / "fixtures"
-component = "io.shelf.tv/.MainActivity"
+component = "io.shelf.tv.benchmark/io.shelf.tv.MainActivity"
 parser = argparse.ArgumentParser()
 parser.add_argument("--serial", required=True)
 parser.add_argument("--adb", default="adb")
@@ -70,7 +70,7 @@ def adb(*cmd):
 
 
 def key(button):
-    if "io.shelf.tv/" not in adb("shell","dumpsys window | grep mCurrentFocus"):
+    if "io.shelf.tv.benchmark/" not in adb("shell","dumpsys window | grep mCurrentFocus"):
         raise RuntimeError("Shelf lost focus. No remote key sent.")
     adb("shell","input","keyevent","KEYCODE_"+button)
 
@@ -139,7 +139,7 @@ def test(clip):
     wait_for(r"(?s)seekMs=.*seekMs=")
     time.sleep(.65)
     if clip == "avc.mkv":
-        mem = adb("shell","dumpsys meminfo io.shelf.tv")
+        mem = adb("shell","dumpsys meminfo io.shelf.tv.benchmark")
         print("PSS KiB",re.findall(r"TOTAL PSS:\s*(\d+)",mem), flush=True)
     key("BACK")
     log = wait_for("stop pos=")
@@ -164,7 +164,7 @@ if __name__ == "__main__":
                     time.sleep(.55)
                 if starts:
                     print(name, "median first and seek (ms)",statistics.median(starts),statistics.median(seeks) if seeks else None,flush=True)
-            if args.quick and "io.shelf.tv/" in adb("shell","dumpsys window | grep mCurrentFocus"):
+            if args.quick and "io.shelf.tv.benchmark/" in adb("shell","dumpsys window | grep mCurrentFocus"):
                 key("BACK")
         finally:
             adb("reverse","--remove",f"tcp:{port}")

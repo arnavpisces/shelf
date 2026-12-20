@@ -30,6 +30,8 @@ internal class Playback(
     private val captions: SubtitleView,
     private val uri: Uri,
     private val test: Boolean,
+    captionSource: CaptionSource?,
+    captionChange: () -> Unit,
     private val aspect: (Float) -> Unit,
     private val status: (String) -> Unit,
     private val failure: (String) -> Unit,
@@ -47,12 +49,15 @@ internal class Playback(
     private var seeking = 0L
     private var desired = -1L
     private var closed = false
-    private var mutedText = false
+    val subtitles = CaptionController(captionSource,CaptionPrefs(context),captions,captionChange,::metric)
     private var drops = 0
     private var audioStarted = false
     private var cueShown = false
     private var audioName = ""
     private var videoName = ""
+    // Keep the last decoded point until a frame at the requested time is visible.
+    var beforeSeek: Long? = null
+        private set
     private var failedPosition = 0L
     val playing get() = current?.playWhenReady == true
     val duration get() = current?.duration?.coerceAtLeast(0) ?: 0
@@ -82,8 +87,8 @@ internal class Playback(
             .setPrioritizeTimeOverSizeThresholds(false)
             .setBackBuffer(17000, true)
             .build()
-        val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(6000).setReadTimeoutMs(8000)
-        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))
+        val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(6000).setReadTimeoutMs(if (uri.host == "127.0.0.1") 20000 else 8000)
+        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http),ShelfExtractors(::metric))
             .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy(2) {
                 override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
                     val code = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
@@ -98,14 +103,15 @@ internal class Playback(
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .build()
         current = p
+        subtitles.attach(p)
         firstMs = -1L
         audioStarted = false
         videoName = ""
         audioName = ""
         p.setVideoSurfaceView(surface)
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setPreferredTextLanguage("en")
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, mutedText)
+            .setPreferredTextLanguage(subtitles.prefs.language.code)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitles.disabled)
             .setMaxVideoSize(1920,1080)
             .setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_AC3)
             .build()
@@ -114,6 +120,7 @@ internal class Playback(
             override fun onRenderedFirstFrame() {
                 if (current !== p) return
                 val now = elapsed()
+                if (desired < 0) beforeSeek = null
                 if (firstMs < 0L) {
                     firstMs = now - began
                     metric("firstMs=$firstMs video=$videoName audio=$audioName")
@@ -124,13 +131,19 @@ internal class Playback(
             }
             override fun onCues(cueGroup: CueGroup) {
                 if (p !== current) return
-                captions.setCues(cueGroup.cues)
+                subtitles.embedded(cueGroup.cues)
                 if (cueGroup.cues.isNotEmpty() && !cueShown) {
                     cueShown = true
                     metric("captions rendered")
                 }
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (current === p) subtitles.sync()
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (current === p) subtitles.sync()
+            }
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (p === current && size.height > 0) aspect(size.width * size.pixelWidthHeightRatio / size.height)
             }
@@ -146,7 +159,7 @@ internal class Playback(
                             fail("No playable video track. Try another source.")
                         } else if (tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) {
                             recoverAudio()
-                        }
+                        } else subtitles.ready()
                     }
                     Player.STATE_BUFFERING -> main.postDelayed(buffering, 550)
                     Player.STATE_ENDED -> {
@@ -169,8 +182,11 @@ internal class Playback(
                         main.postDelayed({ if (p === current) open(at, resume) }, 350)
                     }
                     error.errorCode in 2000..2999 -> fail("Source unavailable. Check the link or try again.")
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ->
+                        fail("Shelf couldn’t read this part of the video.")
                     error.errorCode in 6000..6999 -> fail("This source requires a playback licence.")
-                    else -> fail("This video couldn’t play. Try another source.")
+                    error.errorCode in 4000..4999 -> fail("The TV couldn’t decode this video format.")
+                    else -> fail("Playback stopped (${error.errorCodeName}).")
                 }
             }
         })
@@ -243,6 +259,7 @@ internal class Playback(
 
     fun seekBy(delta: Long) {
         if (!seekable || duration <= 0) return
+        if (beforeSeek == null) beforeSeek = position
         desired = (position + delta).coerceIn(0L, (duration - 250L).coerceAtLeast(0))
         seeking = elapsed()
         main.removeCallbacks(commitSeek)
@@ -257,14 +274,7 @@ internal class Playback(
     fun choices(type: Int): List<Choice> {
         val p = current ?: return emptyList()
         val items = mutableListOf<Choice>()
-        if (type == C.TRACK_TYPE_TEXT) {
-            items.add(Choice("Off", !p.currentTracks.isTypeSelected(type)) {
-                mutedText = true
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                    .clearOverridesOfType(type).setTrackTypeDisabled(type,true).build()
-                metric("subtitles off")
-            })
-        }
+        if (type == C.TRACK_TYPE_TEXT) return subtitles.choices(p.currentTracks)
         for (g in p.currentTracks.groups.filter { it.type == type }) {
             for (i in 0 until g.length) {
                 if (!g.isTrackSupported(i)) continue
@@ -275,7 +285,6 @@ internal class Playback(
                 val title = listOfNotNull(language ?: format.label ?: "Track ${items.size+1}",
                     if (type == C.TRACK_TYPE_AUDIO) codec else format.label).distinct().joinToString("  ·  ")
                 items.add(Choice(title, g.isTrackSelected(i)) {
-                    if (type == C.TRACK_TYPE_TEXT) mutedText = false
                     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(type,false)
                         .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
@@ -292,6 +301,7 @@ internal class Playback(
         seeking = 0
         val p = current
         current = null
+        subtitles.detach()
         if (p != null) {
             metric("stop pos=${p.currentPosition} audio=$audioStarted dropped=$drops")
             p.release()

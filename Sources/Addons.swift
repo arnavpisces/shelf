@@ -151,6 +151,31 @@ enum AddonAPI {
         return try JSONDecoder().decode(Result.self,from:data).streams.compactMap(\.stream).filter(\.playable)
     }
 
+    // Both the title sheet and episode drawer can show results as soon as one provider responds.
+    @MainActor static func collect(_ id: String, kind: String, providers: [StreamAddon], fresh: Bool,
+                                  update: ([Stream],Int,[String]) -> Void) async {
+        await withTaskGroup(of:(Int,[Stream]?).self) { group in
+            for (i,addon) in providers.enumerated() {
+                group.addTask { (i,try? await streams(id,kind:kind,addon:addon,fresh:fresh)) }
+            }
+            var batches = Array(repeating:[Stream](),count:providers.count)
+            var pending = providers.count
+            var failures: [String] = []
+            for await (index,rows) in group {
+                guard !Task.isCancelled else { return }
+                pending -= 1
+                if let rows { batches[index] = rows }
+                else { failures.append(providers[index].name) }
+                var seen = Set<String>()
+                let choices = batches.flatMap { $0 }.filter { source in
+                    let key = source.infoHash.map { $0.lowercased() + ":" + String(source.fileIdx ?? -1) } ?? source.url ?? ""
+                    return seen.insert(key).inserted
+                }
+                update(choices,pending,failures)
+            }
+        }
+    }
+
     private static let recent = LookupCache<[Stream]>()
     static func streams(_ video: String, kind: String, addon: StreamAddon, fresh: Bool = false) async throws -> [Stream] {
         let url = try addon.streamURL(kind,video)

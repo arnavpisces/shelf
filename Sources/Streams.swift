@@ -134,29 +134,12 @@ struct Details: View {
                 return
             }
             pending = providers.count
-            // Show the first usable results without waiting for the slowest server.
-            // Preserve installation order when the user chooses add-on order.
-            await withTaskGroup(of:(Int,[Stream]?).self) { group in
-                for (i,addon) in providers.enumerated() {
-                    group.addTask {
-                        (i,try? await AddonAPI.streams(id,kind:kind,addon:addon,fresh:fresh))
-                    }
-                }
-                var batches = Array(repeating:[Stream](),count:providers.count)
-                for await (index,rows) in group {
-                    guard !Task.isCancelled else { return }
-                    pending -= 1
-                    if let rows { batches[index] = rows }
-                    else { failures.append(providers[index].name) }
-                    var seen = Set<String>()
-                    let choices = batches.flatMap { $0 }.filter { source in
-                        let key = source.infoHash.map { $0.lowercased() + ":" + String(source.fileIdx ?? -1) } ?? source.url ?? ""
-                        return seen.insert(key).inserted
-                    }
-                    if !choices.isEmpty || pending == 0 {
-                        present(choices,for:id)
-                        if choices.contains(where:{ $0.infoHash != nil }) { playback.prepare() }
-                    }
+            await AddonAPI.collect(id,kind:kind,providers:providers,fresh:fresh) { choices, remaining, failed in
+                pending = remaining
+                failures = failed
+                if !choices.isEmpty || pending == 0 {
+                    present(choices,for:id)
+                    if choices.contains(where:{ $0.infoHash != nil }) { playback.prepare() }
                 }
             }
             #endif

@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 
 /** A lightweight TV browser. Only visible poster cells hold decoded artwork. */
 internal class Browser(private val a: MainActivity, private val files: () -> Unit,
-    private val link: () -> Unit, private val play: (Uri,String,String,Boolean) -> Unit) {
+    private val link: () -> Unit, private val play: (Uri,String,String,Boolean,String) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val pool = Executors.newFixedThreadPool(4)
     private val art = Executors.newFixedThreadPool(3)
@@ -308,6 +308,15 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
         row.addView(button("Check link") {add(input.text.toString())})
         col.addView(row,lp(720).apply { topMargin=d(10) })
         col.addView(note)
+        val prefs=CaptionPrefs(a)
+        fun onlineLabel()="Find missing subtitles online   ·   "+if(prefs.online) "On" else "Off"
+        lateinit var online: TextView
+        online=button(onlineLabel()) {
+            prefs.online=!prefs.online
+            online.text=onlineLabel()
+        }
+        col.addView(online,lp(720,40).apply {topMargin=d(6)})
+        col.addView(text("When enabled, OpenSubtitles receives your IP and the movie or episode ID if the preferred track is missing.",14,gray,2),lp(720).apply {topMargin=d(5)})
         val scroll=ScrollView(a)
         val list=stack()
         providers.orEmpty().forEach { item ->
@@ -546,7 +555,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
         if(stopped) return
         screen++
         cache.evictAll()
-        if(opt.link.isNotBlank()) { play(Uri.parse(opt.link),title,video,false);return }
+        if(opt.link.isNotBlank()) { play(Uri.parse(opt.link),title,video,false,opt.title);return }
         val col=render(::returnToList)
         col.gravity=Gravity.CENTER
         col.addView(text(title,34).apply {typeface=font;gravity=Gravity.CENTER})
@@ -566,7 +575,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
             when {
                 state.startsWith("ready ") -> {
                     waiting=false
-                    play(Uri.parse(state.removePrefix("ready ")),title,video,fixture)
+                    play(Uri.parse(state.removePrefix("ready ")),title,video,fixture,opt.title)
                 }
                 state.startsWith("error ") -> fail(state.removePrefix("error "))
                 else -> {

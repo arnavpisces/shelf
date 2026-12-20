@@ -242,7 +242,7 @@ struct Home: View {
         .disabled(playback.session != nil)
         .overlay {
             if let player = playback.session {
-                PlayerView(player:player).id(ObjectIdentifier(player)).ignoresSafeArea()
+                PlayerView(player:player,providers:addons.items).id(ObjectIdentifier(player)).ignoresSafeArea()
             }
         }
         .sheet(item:$selected) { Details(movie:$0,addons:addons) }

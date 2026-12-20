@@ -31,12 +31,16 @@ class MainActivity : Activity() {
     private val font by lazy { resources.getFont(R.font.instrument) }
     private val debug get() = BuildConfig.BUILD_TYPE != "release"
     private val browser by lazy {
-        Browser(this,::browse,::enterLink) { uri,title,id,probe -> load(uri,title,probe,id) }
+        Browser(this,::browse,::enterLink) { uri,title,id,probe,release ->
+            load(uri,title,probe,id,if(probe) null else CaptionSource(id,release)) }
     }
     private var session: Playback? = null
     private var source: Uri? = null
     private var key = ""
     private var sourceTitle = ""
+    private var captionSource: CaptionSource? = null
+    private var captionSheet = false
+    private var languageMenu = false
     private var test = false
     private var lastPosition = 0L
     private var resume = true
@@ -110,7 +114,12 @@ class MainActivity : Activity() {
         val uri = intent.data
         if (intent.action == Intent.ACTION_VIEW && uri != null && allowed(uri)) {
             val probe = debug && uri.host == "127.0.0.1" && intent.getBooleanExtra("probe",false)
-            load(uri, "Shelf", probe)
+            val sample = if (BuildConfig.BUILD_TYPE == "benchmark" && probe) when(intent.getStringExtra("captionTest")) {
+                "series" -> CaptionSource("tt0000001:2:3","Studio.1080p-Demo",uri.port)
+                "movie" -> CaptionSource("tt1727587","Sintel")
+                else -> null
+            } else null
+            load(uri,"Shelf",probe,subtitles=sample)
         } else home()
     }
 
@@ -226,7 +235,8 @@ class MainActivity : Activity() {
         input.requestFocus()
     }
 
-    private fun load(uri: Uri, title: String, probe: Boolean = false, identity: String = uri.toString()) {
+    private fun load(uri: Uri, title: String, probe: Boolean = false, identity: String = uri.toString(), subtitles: CaptionSource? = null) {
+        captionSource = subtitles
         source = uri
         sourceTitle = title
         test = probe
@@ -249,7 +259,6 @@ class MainActivity : Activity() {
         val frame = AspectRatioFrameLayout(this).apply { addView(surface,rect(-1,-1)) }
         stage.addView(frame,rect(-1,-1))
         captions = SubtitleView(this).apply {
-            setFractionalTextSize(0.055f)
             setBottomPaddingFraction(0.08f)
         }
         stage.addView(captions,rect(-1,-1))
@@ -273,13 +282,16 @@ class MainActivity : Activity() {
         bar.visibility = View.GONE
         stage.addView(bar,rect(-1,-2,Gravity.BOTTOM))
         setContentView(stage)
-        val player = Playback(this,surface,captions,uri,test,frame::setAspectRatio,
+        val player = Playback(this,surface,captions,uri,test,captionSource,{
+            if (captionSheet && !languageMenu && sheet != null) tracks(C.TRACK_TYPE_TEXT)
+        },frame::setAspectRatio,
             { text -> message.text = text; message.visibility = if (text.isBlank()) View.GONE else View.VISIBLE },
             { reason ->
                 error = true
                 hide()
                 closeSheet()
-                message.text = "$reason\n\nOK to retry     ·     Back to exit"
+                val previous = if (session?.beforeSeek != null) "Left to return     ·     " else ""
+                message.text = "$reason\n\n${previous}OK to retry     ·     Back to exit"
                 message.visibility = View.VISIBLE
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }, {
@@ -307,7 +319,7 @@ class MainActivity : Activity() {
         val p = session ?: return
         lastSave = elapsed()
         if (p.duration <= 0 || !p.seekable) return
-        lastPosition = p.position
+        lastPosition = p.beforeSeek ?: p.position
         if (test) return
         val edit = prefs.edit()
         if (lastPosition > 5000 && lastPosition < p.duration - 5000) edit.putLong(key,lastPosition)
@@ -361,40 +373,94 @@ class MainActivity : Activity() {
     }
 
     private fun closeSheet() {
+        captionSheet = false
+        languageMenu = false
         sheet?.let { stage.removeView(it) }
         sheet = null
     }
 
-    private fun tracks(type: Int) {
-        val items = session?.choices(type) ?: return
+    private fun tracks(type: Int, languages: Boolean = false, sizeFocus: CaptionSize? = null) {
+        val player = session ?: return
+        val controller = player.subtitles
+        val prefs = controller.prefs
+        val focused = if (captionSheet && !languageMenu) currentFocus?.tag else null
+        closeSheet()
         hide()
+        captionSheet = type == C.TRACK_TYPE_TEXT
+        languageMenu = languages
         val panel = stack().apply {
             background=box(0xf4121215.toInt(),14)
-            setPadding(dp(18),dp(18),dp(18),dp(18))
+            setPadding(dp(16),dp(14),dp(16),dp(16))
         }
-        val title = if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitles"
-        panel.addView(label(title,22f))
-        if (items.isEmpty() || (type == C.TRACK_TYPE_TEXT && items.size == 1))
-            panel.addView(label("No other tracks available",14f,dim))
+        val title = when {
+            languages -> "Auto-load language"
+            captionSheet -> "Subtitles"
+            else -> "Audio"
+        }
+        panel.addView(label(title,21f))
+        var focus: View? = null
+        var selected: View? = null
+        if (captionSheet && !languages) {
+            val sizes = LinearLayout(this)
+            val current = prefs.size
+            for (size in CaptionSize.entries) {
+                val active = size == current
+                val b = button(size.title) {
+                    controller.resize(size)
+                    tracks(type,sizeFocus=size)
+                }.apply {
+                    tag = size
+                    gravity = Gravity.CENTER
+                    textSize = 14f
+                    setPadding(0,0,0,0)
+                    isSelected = active
+                    fun paint(focused: Boolean) {
+                        setTextColor(if (focused) ink else if (active) amber else Color.WHITE)
+                        background = box(if (focused) amber else if (active) 0xff543620.toInt() else 0xff28282d.toInt(),8)
+                    }
+                    paint(false)
+                    setOnFocusChangeListener { _, yes -> paint(yes) }
+                }
+                sizes.addView(b,LinearLayout.LayoutParams(0,dp(36),1f).apply {
+                    if (size != CaptionSize.SMALL) marginStart=dp(5)
+                })
+                if (size == (sizeFocus ?: focused)) focus = b
+            }
+            panel.addView(sizes,LinearLayout.LayoutParams(-1,dp(36)).apply { topMargin=dp(12) })
+            val auto = button("Auto-load    ·    "+prefs.language.title+"    ›") { tracks(type,true) }
+            auto.tag="auto"
+            panel.addView(auto)
+            if (focused == auto.tag && sizeFocus == null) focus = auto
+            val note = controller.note.ifBlank {
+                if (captionSource != null && !prefs.online) "Online lookup is off in Add-ons" else ""
+            }
+            if (note.isNotEmpty()) panel.addView(label(note,14f,dim).apply { setPadding(0,dp(9),0,0) })
+        }
+        val items = if (languages) Language.entries.map { l ->
+            Choice(l.title,l == prefs.language) { controller.language(l) }
+        } else player.choices(type)
+        if (items.isEmpty()) panel.addView(label("No other tracks available",14f,dim))
         val entries = stack()
         val scroll = ScrollView(this)
         scroll.addView(entries)
-        var focus: View? = null
         for (item in items) {
             val view = button((if (item.selected) "✓  " else "") + item.label) {
-                item.select()
                 closeSheet()
-                show()
+                item.select()
+                if (languages) tracks(type) else show()
             }
+            view.tag = "option-"+item.label
             entries.addView(view)
-            if (item.selected) focus = view
+            if (item.selected) selected = view
+            if (sizeFocus == null && focused == view.tag) focus = view
         }
-        panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(minOf(items.size,5)*55)))
+        val count = if (captionSheet && !languages) 3 else 5
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(minOf(items.size,count)*55)))
         sheet = panel
-        stage.addView(panel,rect(285,-2,Gravity.END or Gravity.BOTTOM).apply {
+        stage.addView(panel,rect(310,-2,Gravity.END or Gravity.BOTTOM).apply {
             bottomMargin=dp(30); marginEnd=dp(34)
         })
-        (focus ?: entries.getChildAt(0))?.requestFocus()
+        (focus ?: selected ?: entries.getChildAt(0))?.requestFocus()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -403,13 +469,20 @@ class MainActivity : Activity() {
         val ok = code == KEYCODE_DPAD_CENTER || code == KEYCODE_ENTER
         if (sheet != null) {
             if (code != KEYCODE_BACK) return super.dispatchKeyEvent(event)
-            if (event.action == ACTION_DOWN) { closeSheet(); show() }
+            if (event.action == ACTION_DOWN) {
+                if (languageMenu) tracks(C.TRACK_TYPE_TEXT) else { closeSheet(); show() }
+            }
             return true
         }
         if (event.action != ACTION_DOWN) return if (ok) true else super.dispatchKeyEvent(event)
         if (code == KEYCODE_BACK) { leave(); return true }
         if (error) {
-            if (ok) { lastPosition = p.position; stopPlayer(); resume = true; startPlayer() }
+            if (ok || code == KEYCODE_DPAD_LEFT && p.beforeSeek != null) {
+                lastPosition = if (ok) p.position else p.beforeSeek ?: return true
+                stopPlayer()
+                resume = true
+                startPlayer()
+            }
             return true
         }
         if (event.repeatCount > 0 && code != KEYCODE_DPAD_LEFT && code != KEYCODE_DPAD_RIGHT)

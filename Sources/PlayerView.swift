@@ -146,6 +146,25 @@ private struct CaptionPanel: View {
 
 struct PlayerView: View {
     @ObservedObject var player: PlayerSession
+    var providers: [StreamAddon] = []
+    @State private var episodes: [Episode] = []
+    @State private var loadAttempt = 0
+    @State private var loadFailed = false
+    @State private var drawer = false
+    @State private var picked: Episode?
+    private var isEpisode: Bool { player.movie.kind == "series" && player.movie.episode != nil }
+    private var next: Episode? { player.movie.nextEpisode(in:episodes) }
+
+    private func browse(_ episode: Episode? = nil) {
+        volumeOpen = false
+        cc = false
+        picked = episode
+        withAnimation(.easeOut(duration:0.18)) { drawer = true }
+    }
+    private func dismissDrawer() {
+        withAnimation(.easeOut(duration:0.16)) { drawer = false }
+        reveal()
+    }
     @State private var cc = false
     @State private var volumeOpen = false
     @State private var visible = true
@@ -161,7 +180,9 @@ struct PlayerView: View {
         }
     }
     private func back() {
-        if volumeOpen { volumeOpen = false; reveal() }
+        if drawer {
+            if picked != nil { picked = nil } else { dismissDrawer() }
+        } else if volumeOpen { volumeOpen = false; reveal() }
         else if cc { cc = false; reveal() }
         else if window?.styleMask.contains(.fullScreen) == true { window?.toggleFullScreen(nil) }
         else { player.finish(nil) }
@@ -191,7 +212,9 @@ struct PlayerView: View {
                 if let n = Int(digit), player.duration > 0 { player.seek(player.duration * Double(n) / 10) }
             case "f": window?.toggleFullScreen(nil)
             case "q": player.finish(nil)
-            case "c": volumeOpen = false; cc.toggle()
+            case "n": if !event.isARepeat, let next { browse(next) }
+            case "e": if !event.isARepeat && isEpisode { if drawer { dismissDrawer() } else { browse() } }
+            case "c": if drawer { dismissDrawer() }; volumeOpen = false; cc.toggle()
             case "m": if !event.isARepeat { player.surface.send(["cycle","mute"]) }
             default: return event
             }
@@ -279,6 +302,9 @@ struct PlayerView: View {
                     icon("gobackward.15","Back 15 seconds") { player.seek(-15,relative:true) }
                     icon(player.paused ? "play.fill" : "pause.fill",player.paused ? "Play" : "Pause",player.togglePause)
                     icon("goforward.15","Forward 15 seconds") { player.seek(15,relative:true) }
+                    if let next {
+                        icon("forward.end.fill","Next episode · " + player.movie.selecting(next).episodeTag + " (N)") { browse(next) }
+                    }
                     Spacer()
                     icon(speaker,"Volume · \(Int(player.volume))%") {
                         cc = false; volumeOpen.toggle(); reveal()
@@ -314,7 +340,25 @@ struct PlayerView: View {
                 }.padding(18).background(.black.opacity(0.65),in:RoundedRectangle(cornerRadius:14))
                     .allowsHitTesting(false)
             }
-            if visible || volumeOpen || cc || player.paused || !player.status.isEmpty { controls }
+            if drawer {
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform:dismissDrawer)
+                GeometryReader { geo in
+                    EpisodeDrawer(movie:player.movie,episodes:episodes,providers:providers,
+                                  failed:loadFailed,picked:$picked,retry:{ loadAttempt += 1 },close:dismissDrawer)
+                        .frame(width:min(geo.size.width,max(336,min(396,geo.size.width * 0.38))))
+                        .frame(maxWidth:.infinity,alignment:.trailing)
+                }.transition(.move(edge:.trailing))
+            } else if visible || volumeOpen || cc || player.paused || !player.status.isEmpty {
+                controls
+                if isEpisode && !cc && !volumeOpen {
+                    Button { browse() } label: {
+                        Image(systemName:"chevron.left").font(.system(size:18,weight:.semibold))
+                            .frame(width:36,height:76)
+                            .background(.black.opacity(0.68),in:UnevenRoundedRectangle(topLeadingRadius:36,bottomLeadingRadius:36))
+                    }.buttonStyle(.plain).help("Episodes (E)").accessibilityLabel("Episodes")
+                        .frame(maxWidth:.infinity,alignment:.trailing)
+                }
+            }
         }
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .onContinuousHover { if case .active = $0 { reveal() } }
@@ -325,6 +369,16 @@ struct PlayerView: View {
                 Task { @MainActor in player.addSubtitle(url) }
             }
             return true
+        }
+        .task(id:loadAttempt) {
+            guard isEpisode else { return }
+            loadFailed = false
+            do {
+                let items = try await API.episodes(player.movie.id,fresh:loadAttempt > 0)
+                guard !Task.isCancelled else { return }
+                episodes = items
+                loadFailed = items.isEmpty
+            } catch { if !Task.isCancelled { loadFailed = true } }
         }
         .onChange(of:player.paused) { reveal() }
         .onChange(of:player.status) { reveal() }

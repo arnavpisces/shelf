@@ -1,6 +1,6 @@
 # Shelf for Android TV
 
-[Download Shelf TV 0.2.0 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.0/Shelf-TV-0.2.0-armv7.apk) · [Release, checksums and media sources](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.0)
+[Download Shelf TV 0.2.1 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.1/Shelf-TV-0.2.1-armv7.apk) · [Release, checksums and media sources](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.1)
 
 Browse movies and TV shows, search by title or IMDb ID, save favorites and choose a season and episode with the remote. Connect your own stream providers. Shelf plays compatible HTTPS and peer-to-peer sources directly on the TV. No Mac or external player is required.
 
@@ -10,7 +10,7 @@ This preview targets **Android TV 8.0 or later with 32-bit ARM support** (`armea
 
 ## Install from a USB drive
 
-1. Download the APK and its matching `.sha256` file from the release above. Only install a trusted copy. In the download folder run `shasum -a 256 -c Shelf-TV-0.2.0-armv7.apk.sha256` on macOS or `sha256sum -c Shelf-TV-0.2.0-armv7.apk.sha256` on Linux. On Windows compare `Get-FileHash .\\Shelf-TV-0.2.0-armv7.apk` with the checksum. Stop if they differ.
+1. Download the APK and its matching `.sha256` file from the release above. Only install a trusted copy. In the download folder run `shasum -a 256 -c Shelf-TV-0.2.1-armv7.apk.sha256` on macOS or `sha256sum -c Shelf-TV-0.2.1-armv7.apk.sha256` on Linux. On Windows compare `Get-FileHash .\\Shelf-TV-0.2.1-armv7.apk` with the checksum. Stop if they differ.
 2. Copy the APK to a USB drive, plug it into the TV and open it in a trusted file manager that supports APK installation.
 3. If prompted, allow **Install unknown apps** for that file manager alone. Look under **Settings → Apps → Special app access** or **Device Preferences → Security & restrictions → Unknown sources**. Menu names vary. Keep Play Protect enabled. If your device policy or verification requirements block installation, stop.
 4. Choose **Install**, then revoke that file manager’s installation permission. Open **Shelf** from Apps. No storage access is needed to browse the catalog.
@@ -28,7 +28,7 @@ Run these commands from the download folder. Replace SERIAL with the TV identifi
 ```sh
 adb devices -l
 adb -s SERIAL shell getprop ro.product.cpu.abilist
-adb -s SERIAL install -r Shelf-TV-0.2.0-armv7.apk
+adb -s SERIAL install -r Shelf-TV-0.2.1-armv7.apk
 ```
 
 If the TV is unauthorized, approve its prompt and check the list again. After installation disconnect with `adb disconnect IP:CONNECT_PORT` for wireless connections or unplug the cable, then turn debugging off if you enabled it for the install. See [Android’s ADB guide](https://developer.android.com/tools/adb).
@@ -42,7 +42,7 @@ If the TV is unauthorized, approve its prompt and check the list again. After in
 
 Use only sources you are authorized to access under local law. Catalog and artwork services receive requests. Installed providers receive your IP address and requested title or episode ID when you look for streams. Links are encrypted using Android Keystore. Selecting a peer-to-peer source exposes your IP and the requested file identifier to peers and discovery services. Shelf stops that session when you leave playback or the app goes into the background.
 
-The player uses Media3, hardware video decoding and a built-in FFmpeg audio fallback. It also handles direct video links, supported playlists and indexed videos under **Files**. Use embedded subtitles on TV. Online subtitle lookup and adjustable subtitle timing are Mac features. DRM, sources needing custom request headers, unsupported codecs, unavailable peers and broken URLs can prevent playback. Check the provider’s movie or series support if results are missing.
+The player uses Media3, hardware video decoding and a built-in FFmpeg audio fallback. It also handles direct video links, supported playlists and indexed videos under **Files**. DRM, sources needing custom request headers, unsupported codecs, unavailable peers and broken URLs can prevent playback. Check the provider’s movie or series support if results are missing.
 
 ## Use the remote
 
@@ -50,9 +50,19 @@ The player uses Media3, hardware video decoding and a built-in FFmpeg audio fall
 | --- | --- |
 | OK | Pause or resume. Retry if a source fails. |
 | Left or right | Skip 15 seconds in seekable videos. Hold to move further. |
-| Up | Choose an embedded subtitle track or Off. English is preferred. |
+| Up | Change subtitle size, choose a track or Off, or change the Auto-load language. |
 | Down | Choose an audio track. |
 | Back | Close a menu or exit playback. |
+
+### Subtitles
+
+Shelf prefers embedded English by default. Press **Up → Auto-load** to choose another language or Off. For catalog titles without a matching embedded track, Shelf checks the OpenSubtitles v3 add-on in the background. The service sees your IP address and the movie or episode ID. Release matching happens locally. Disable **Find missing subtitles online** under **Add-ons** to skip these requests. Files and pasted links use embedded tracks.
+
+Choose **Small**, **Medium** or **Large** for outlined text on a transparent background. Shelf remembers the size. Burned-in or image-based subtitles may look different. If the timing is off, choose **Try another** when more matches are available.
+
+### Seeking
+
+If an indexed MKV has unreadable data after a jump, Shelf retries the range and can skip to a nearby readable section. This may skip a few seconds. If recovery fails and Shelf offers a return point, press **Left** to go back or **OK** to retry. Video availability and file integrity still matter.
 
 Choose **Files → Browse videos** to request access to the Android video library. **Open video link** works without library access. Shelf stores playback positions on the device using a digest of the URI. A changed link can have a different resume point. Opening an online source sends a request to its host.
 
@@ -79,9 +89,13 @@ python3 tools/device_test.py --serial "$SERIAL" --quick
 python3 tools/device_test.py --serial "$SERIAL" --runs 3 avc.mkv
 python3 tools/device_test.py --serial "$SERIAL" dual.mkv
 python3 tools/peer_test.py --serial "$SERIAL"
+python3 tools/seek_test.py --serial "$SERIAL"
+python3 tools/caption_test.py --serial "$SERIAL"
 ```
 
-The peer test serves a generated video from a private loopback peer over two adb reverse tunnels. It exercises a series manifest, metadata, episode lookup, explicit file selection, playback, captions, seeking and Back. Public discovery is disabled in this test. Use a separate test device or profile without a public Shelf installation because the keys differ.
+The peer test serves a generated video from a private loopback peer over two adb reverse tunnels. It exercises a series manifest, metadata, episode lookup, explicit file selection, playback, captions, seeking and Back. Public discovery is disabled in this test. The benchmark package uses its own app ID and storage. Remove it with `adb -s "$SERIAL" uninstall io.shelf.tv.benchmark` after testing.
+
+The seek test injects temporary and persistent damage into an MKV range response. The caption test checks episode matching, embedded preference, size persistence and switching tracks. Append `live` to the caption test command to also check a public movie listing through OpenSubtitles.
 
 ### Measurements on the C00 in the 0.1 playback preview
 

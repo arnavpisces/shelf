@@ -41,10 +41,10 @@
     <h1>Pick a movie. <em>Press play.</em></h1>
     <p>Browse movies and TV shows, choose a stream from your add-ons and watch in Shelf. Available for Mac and Android TV.</p>
     <div class="actions">
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.2/Shelf-0.6.2-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.3/Shelf-0.6.3-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
       <a class="secondary" href="#android-tv">Android TV<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></svg></a>
     </div>
-    <p class="requirements"><strong>10.9 MB</strong> · Apple silicon · macOS 15+ · <a href="#setup">Mac install guide</a></p>
+    <p class="requirements"><strong>11.0 MB</strong> · Apple silicon · macOS 15+ · <a href="#setup">Mac install guide</a></p>
   </div>
   <div class="cinema">
     <div class="light" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -101,7 +101,7 @@
   <div class="extras">
     <article>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4z"/></svg>
-      <h3>Save and resume</h3><p>Save a film for later or pick up where you left off. Your watchlist and progress stay on your Mac.</p>
+      <h3>Pick up where you left off</h3><p>Save a film for later. During a show, browse seasons in the sidebar or jump straight to the next episode’s sources.</p>
     </article>
     <article>
       <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h2m3 0h7M6 16h7m3 0h2"/></svg>
@@ -119,8 +119,8 @@
       <div>
         <h2>Shelf for<br><em>Android TV.</em></h2>
         <p>Find a movie or pick an episode with your remote. Compare streams by quality and file size, then press OK to watch. The player runs entirely on your TV.</p>
-        <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.0/Shelf-TV-0.2.0-armv7.apk"><svg aria-hidden="true"><use href="#download"/></svg>Download TV APK</a>
-        <p class="requirements"><strong>7.7 MB</strong> · Preview 0.2.0<br>Android TV 8+ with 32-bit ARM support</p>
+        <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.1/Shelf-TV-0.2.1-armv7.apk"><svg aria-hidden="true"><use href="#download"/></svg>Download TV APK</a>
+        <p class="requirements"><strong>7.7 MB</strong> · Preview 0.2.1<br>Android TV 8+ with 32-bit ARM support</p>
       </div>
       <figure><img loading="lazy" src="assets/tv.webp" width="1920" height="1080" alt="Shelf on Android TV showing the selected movie and a grid of posters"></figure>
     </div>
@@ -130,23 +130,24 @@
         <details id="tv-install" open>
           <summary>Install from a USB drive</summary>
           <ol class="steps">
-            <li><strong>Check your TV and download</strong><p>This preview supports TVs that run 32-bit ARM apps (armeabi-v7a). We tested it on a OnePlus C00 with Android 11. Compare the APK with the <a href="https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.0">release checksum</a> before installing.</p></li>
+            <li><strong>Check your TV and download</strong><p>This preview supports TVs that run 32-bit ARM apps (armeabi-v7a). We tested it on a OnePlus C00 with Android 11. Compare the APK with the <a href="https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.1">release checksum</a> before installing.</p></li>
             <li><strong>Open the APK on your TV</strong><p>Copy it to a USB drive, plug it into the TV and open the file with a trusted file manager. If prompted, allow that file manager to install unknown apps. Choose Install, then turn the permission off again. Keep Play Protect enabled.</p></li>
             <li><strong>Connect your provider</strong><p>Open Shelf from Apps. Under Add-ons, enter a trusted HTTPS or stremio:// link ending in /manifest.json. Select Check link, confirm the host and choose Add provider. Shelf ships without providers. Only play content you have permission to watch.</p></li>
           </ol>
         </details>
         <details id="tv-adb"><summary>Install with a computer or update Shelf</summary>
           <p>Use <a href="https://developer.android.com/tools/releases/platform-tools">Android Platform Tools</a> and authorize your computer on the TV. Check that the TV appears in <code>adb devices -l</code>. In the download folder, replace SERIAL with its identifier and run</p>
-          <pre><code>adb -s SERIAL install -r Shelf-TV-0.2.0-armv7.apk</code></pre>
+          <pre><code>adb -s SERIAL install -r Shelf-TV-0.2.1-armv7.apk</code></pre>
           <p>Install future public updates over this version. A development build uses a different key. Removing it clears local settings and history. Stop if an unexpected signature or security warning appears.</p>
           <p><a href="https://github.com/arnavpisces/shelf/tree/main/AndroidTV">Check the full guide for pairing, compatibility, checksums and troubleshooting.</a></p>
         </details>
         <details><summary>Use the remote</summary>
-          <p>Open Movies, TV shows or Search. Choose Find streams for a movie, or select a season and episode. Choose a source to play. Press OK to pause or resume, Left or Right to skip 15 seconds, Up for embedded subtitles and Down for audio. Back returns to the source list.</p>
+          <p>Open Movies, TV shows or Search. Choose Find streams for a movie, or select a season and episode. Choose a source to play. Press OK to pause or resume, Left or Right to skip 15 seconds, Up for subtitles and Down for audio. Back returns to the source list.</p>
+          <p>Shelf checks the video for English subtitles first. Press Up to change the language, pick one of three text sizes or try another match. If a jump lands on damaged data in an indexed MKV, Shelf retries and can skip ahead to a readable section.</p>
           <p>Saved titles and progress stay on the TV. Open Files for a video on a USB drive or a direct HTTPS link. Online subtitle lookup and timing adjustments are available on Mac.</p>
         </details>
         <details><summary>What does the TV share?</summary>
-          <p>Catalog and artwork services see your requests. Looking for streams sends your IP address and the movie or episode ID to compatible providers. Shelf encrypts saved provider links on the TV. Selecting a peer-to-peer stream shares your IP and file identifier with peers and discovery services.</p>
+          <p>Catalog and artwork services see your requests. Looking for streams sends your IP address and the movie or episode ID to compatible providers. When your preferred subtitles are missing, the OpenSubtitles v3 add-on receives the same ID and your IP. You can turn off online lookup in Add-ons. Shelf encrypts saved provider links on the TV. Selecting a peer-to-peer stream shares your IP and file identifier with peers and discovery services.</p>
           <p>The TV uses a rolling media cache of up to 160 MiB plus database overhead. <a href="https://github.com/arnavpisces/shelf/blob/main/BENCHMARKS.md#android-tv-streaming-preview">See the TV playback test.</a></p>
         </details>
       </div>
@@ -157,21 +158,22 @@
   <div class="install wrap">
     <div>
       <h2>Get Shelf<br><em>for Mac.</em></h2>
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.2/Shelf-0.6.2-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
-      <p class="requirements">Shelf 0.6.2 · <strong>10.9 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.3/Shelf-0.6.3-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <p class="requirements">Shelf 0.6.3 · <strong>11.0 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
     </div>
     <div class="faq">
       <details id="setup" open>
         <summary>Install Shelf on Mac</summary>
         <ol class="steps">
           <li><strong>Move Shelf to Applications</strong><p>Open the downloaded DMG. Drag Shelf onto the Applications folder, eject the disk image and open Shelf from Applications.</p></li>
-          <li><strong>Check the first launch</strong><p>Apple hasn’t notarized this release. If macOS can’t verify the developer, check the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.6.2">release and checksum</a>. Only if you trust the download, go to <strong>System Settings → Privacy &amp; Security</strong> after the first attempt and choose <strong>Open Anyway</strong> for Shelf if available.</p>
+          <li><strong>Check the first launch</strong><p>Apple hasn’t notarized this release. If macOS can’t verify the developer, check the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.6.3">release and checksum</a>. Only if you trust the download, go to <strong>System Settings → Privacy &amp; Security</strong> after the first attempt and choose <strong>Open Anyway</strong> for Shelf if available.</p>
           <p>Stop if macOS reports damage or malware. <a href="https://support.apple.com/en-us/102445">Read Apple’s guide</a>.</p></li>
           <li><strong>Choose your source</strong><p>Browse and save titles right away. To watch, select <a href="#addons">Connect add-on</a>, paste a trusted provider’s manifest link and confirm the address. Select <strong>Add</strong>, then <strong>Done</strong>.</p></li>
         </ol>
       </details>
       <details><summary>Mac keyboard shortcuts and volume</summary>
         <p>Press Space or K to play and pause. Left and Right skip five seconds. J and L skip ten. Use 0–9 to jump through the video in ten percent steps. F toggles full screen, C opens subtitles and Q closes the video.</p>
+        <p>During a show, click the right edge or press E to see episodes. Click Next episode or press N to see sources for the next episode, including the first of a new season. Choose a source to switch. Press Esc to go back.</p>
         <p>Up and Down change volume by five points. M mutes or restores sound. Click the speaker for the 0–150% slider, then click the percentage to reset it to 100%. Boosting loud audio can cause distortion.</p>
       </details>
       <details id="addons"><summary>How do I add a stream provider?</summary>

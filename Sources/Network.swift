@@ -38,6 +38,16 @@ struct Movie: Codable, Identifiable, Hashable {
         guard let season, let episode else { return "" }
         return String(format:"S%02dE%02d",season,episode)
     }
+    func selecting(_ item: Episode) -> Movie {
+        var copy = self
+        copy.season = item.season
+        copy.episode = item.index
+        return copy
+    }
+    func nextEpisode(in released: [Episode]) -> Episode? {
+        guard kind == "series", let season, let episode else { return nil }
+        return released.first { ($0.season ?? 0, $0.index) > (season,episode) }
+    }
     var playbackTitle: String { episodeTag.isEmpty ? name : name + "  ·  " + episodeTag }
     var streamID: String {
         guard let season, let episode else { return id }
@@ -77,7 +87,7 @@ extension Movie {
 
 struct Episode: Decodable {
     let season, number, episode: Int?
-    let name, released: String?
+    let name, released, thumbnail: String?
     var index: Int { episode ?? number ?? 0 }
     var label: String { "\(index). " + (name ?? "Episode \(index)") }
 }

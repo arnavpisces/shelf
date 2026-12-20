@@ -82,6 +82,72 @@ struct Episode: Decodable {
     var label: String { "\(index). " + (name ?? "Episode \(index)") }
 }
 
+enum SizeBand: String, CaseIterable {
+    case all = "All sizes", small = "Under 1 GB", medium = "1–2 GB", large = "2–5 GB"
+    case hd = "5–10 GB", high = "10–20 GB", huge = "20 GB+", unknown = "Unknown size"
+
+    func includes(_ mb: Double?) -> Bool {
+        if self == .all { return true }
+        guard let mb else { return self == .unknown }
+        switch mb / 1024 {
+        case ..<1: return self == .small
+        case ..<2: return self == .medium
+        case ..<5: return self == .large
+        case ..<10: return self == .hd
+        case ..<20: return self == .high
+        default: return self == .huge
+        }
+    }
+}
+
+struct StreamList {
+    let all: [Stream]
+    private struct Row {
+        let quality: String
+        let size: Double?
+        let score: Double
+        let seeders: Int
+        init(_ item: Stream) {
+            quality = item.quality
+            size = item.megabytes
+            seeders = item.seeders
+            if item.infoHash == nil { score = .greatestFiniteMagnitude }
+            else if seeders > 0 { score = Double(seeders) / sqrt(max(128,size ?? 2048)) }
+            else { score = seeders == 0 ? -2 : -1 }
+        }
+    }
+    private let rows: [Row]
+    private let fast, seeded, smallest, largest: [Int]
+    let qualities: [String]
+
+    init(_ items: [Stream]) {
+        all = items
+        let parsed = items.map(Row.init)
+        rows = parsed
+        qualities = Set(parsed.map(\.quality)).filter { !$0.isEmpty }.sorted()
+        fast = items.indices.sorted { parsed[$0].score > parsed[$1].score }
+        seeded = items.indices.sorted { parsed[$0].seeders > parsed[$1].seeders }
+        smallest = items.indices.sorted { (parsed[$0].size ?? .infinity) < (parsed[$1].size ?? .infinity) }
+        largest = items.indices.sorted { (parsed[$0].size ?? -1) > (parsed[$1].size ?? -1) }
+    }
+
+    func results(order: String, quality: String, size: SizeBand) -> [Stream] {
+        let indices: [Int]
+        switch order {
+        case "Fast start": indices = fast
+        case "Most seeders": indices = seeded
+        case "Smallest first": indices = smallest
+        case "Largest first": indices = largest
+        default: indices = Array(all.indices)
+        }
+        return indices.compactMap { i in
+            let row = rows[i]
+            guard quality.isEmpty || row.quality == quality, size.includes(row.size) else { return nil }
+            return all[i]
+        }
+    }
+}
+
 struct Stream: Codable {
     let name, title, description, infoHash, url: String?
     let fileIdx: Int?
@@ -98,9 +164,12 @@ struct Stream: Codable {
         let count = seeders
         var fields: [String] = []
         if count >= 0 { fields.append(count == 1 ? "1 seeder" : "\(count) seeders") }
-        if let size = label.range(of:"💾"), megabytes != nil {
+        if let size = label.range(of:"💾"), megabytes != nil, behaviorHints?.videoSize == nil {
             let parts = label[size.upperBound...].split(whereSeparator:\.isWhitespace)
-            fields.append(parts.prefix(2).joined(separator:" "))
+            fields.append(parts.prefix(parts.first?.last?.isLetter == true ? 1 : 2).joined(separator:" "))
+        }
+        if let mb = megabytes, !label.contains("💾") || behaviorHints?.videoSize != nil {
+            fields.append(mb >= 1024 ? String(format:"%.2f GB",mb / 1024) : String(format:"%.0f MB",mb))
         }
         if let marker = label.firstIndex(where:{ $0.unicodeScalars.first?.value == 0x2699 }) {
             let provider = label[marker...].dropFirst()
@@ -122,26 +191,35 @@ struct Stream: Codable {
         guard let text = label.components(separatedBy: "👤").dropFirst().first else { return -1 }
         return Int(text.trimmingCharacters(in: .whitespaces).prefix(while: { $0.isNumber })) ?? -1
     }
-    // Some add-ons report file sizes in the second line of their display title.
+    // Prefer the add-on's byte count. Many manifests only include a human-readable size.
+    struct Hints: Codable {
+        let videoSize: Double?
+        init(from decoder: Decoder) throws {
+            let fields = try? decoder.container(keyedBy:CodingKeys.self)
+            let number = try? fields?.decode(Double.self,forKey:.videoSize)
+            let string = try? fields?.decode(String.self,forKey:.videoSize)
+            let bytes = number ?? string.flatMap(Double.init) ?? 0
+            videoSize = bytes.isFinite && bytes > 0 ? bytes : nil
+        }
+    }
+    var behaviorHints: Hints?
+    private static let sizePattern = try! NSRegularExpression(
+        pattern:#"(?i)(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(Mi?B|Gi?B|Ti?B)\b"#)
     var megabytes: Double? {
-        guard let detail = label.components(separatedBy:"💾").dropFirst().first else { return nil }
-        let parts = detail.split(whereSeparator: { $0.isWhitespace })
-        guard parts.count >= 2, let n = Double(parts[0]), n > 0, n.isFinite else { return nil }
-        switch parts[1].uppercased() {
-        case "GB", "GIB": return n*1024
-        case "MB", "MIB": return n
-        default: return nil
+        if let bytes = behaviorHints?.videoSize, bytes > 0 && bytes.isFinite { return bytes / 1048576 }
+        let text = label.components(separatedBy:"💾").last ?? label
+        guard let match = Self.sizePattern.firstMatch(in:text,range:NSRange(text.startIndex...,in:text)),
+              let value = Range(match.range(at:1),in:text), let unit = Range(match.range(at:2),in:text),
+              let n = Double(text[value].replacingOccurrences(of:",",with:".")), n > 0, n.isFinite else { return nil }
+        switch text[unit].uppercased().first {
+        case "T": return n*1024*1024
+        case "G": return n*1024
+        default: return n
         }
     }
     func requiredRate(minutes: Int?) -> Double? {
         guard let mb = megabytes, let minutes, minutes > 0 else { return nil }
         return mb / (60 * Double(minutes))
-    }
-    var startupScore: Double {
-        // A heuristic, not a claim that advertised seeders are reachable.
-        if infoHash == nil { return .greatestFiniteMagnitude }
-        guard seeders > 0 else { return seeders == 0 ? -2 : -1 }
-        return Double(seeders) / sqrt(max(128,megabytes ?? 2048))
     }
     var playable: Bool {
         if let hash = infoHash { return hash.count == 40 && hash.allSatisfy(\.isHexDigit) && (fileIdx ?? 0) >= 0 }

@@ -162,14 +162,9 @@ func TestStream(t *testing.T) {
 	if res.StatusCode != 404 {
 		t.Fatal("invalid route allowed")
 	}
-	if player := os.Getenv("SHELF_PLAYER"); player != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-		defer cancel()
-		dir, err := os.MkdirTemp("/tmp", "shelf-test-")
-		checked(t, err)
-		defer os.RemoveAll(dir)
-		checked(t, play(ctx, dir, player, source{Title: "Shelf • Playback check", Start: 1}, address))
-		checked(t, ctx.Err())
+	if os.Getenv("SHELF_SAMPLE") != "" {
+		emit("ready %s", address)
+		io.Copy(io.Discard, os.Stdin)
 	}
 }
 

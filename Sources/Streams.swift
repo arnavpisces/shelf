@@ -5,65 +5,6 @@ private enum SheetLayout {
     static let gutter: CGFloat = 18
 }
 
-// SwiftUI's macOS Menu centers an intrinsic-width label. Use a native popup
-// for hit testing and keyboard navigation over the entire drawn field.
-private struct Popup: NSViewRepresentable {
-    let title: String
-    let items: [String]
-    let index: Int
-    let choose: (Int) -> Void
-
-    final class Coordinator: NSObject {
-        var select: ((Int) -> Void)?
-        @objc func changed(_ sender: NSPopUpButton) { select?(sender.indexOfSelectedItem) }
-    }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> NSPopUpButton {
-        let button = NSPopUpButton(frame:.zero,pullsDown:false)
-        button.isTransparent = true
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.changed(_:))
-        button.setAccessibilityLabel(title)
-        return button
-    }
-    func updateNSView(_ button: NSPopUpButton, context: Context) {
-        context.coordinator.select = choose
-        if button.itemTitles != items {
-            button.removeAllItems()
-            button.addItems(withTitles:items)
-        }
-        if button.indexOfSelectedItem != index { button.selectItem(at:index) }
-    }
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions()
-    }
-}
-
-private struct DetailMenu<Selection: Equatable>: View {
-    let title: String
-    @Binding var selection: Selection
-    let options: [(Selection,String)]
-    @State private var hover = false
-
-    var body: some View {
-        let index = options.firstIndex { $0.0 == selection } ?? 0
-        let value = options.isEmpty ? title : options[index].1
-        HStack(spacing:6) {
-            Text(value).font(.system(size:13,weight:.medium)).lineLimit(1)
-            Spacer(minLength:0)
-            Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold))
-                .foregroundStyle(muted)
-        }.padding(.horizontal,12).frame(maxWidth:.infinity).frame(height:32)
-            .accessibilityHidden(true)
-            .background(.white.opacity(hover ? 0.115 : 0.075),in:RoundedRectangle(cornerRadius:8))
-            .overlay {
-                Popup(title:title,items:options.map(\.1),index:index) { i in
-                    if options.indices.contains(i) { selection = options[i].0 }
-                }
-            }.onHover { hover = $0 }.help("\(title) · \(value)")
-    }
-}
-
 struct Details: View {
     @EnvironmentObject var library: Library
     @EnvironmentObject var playback: Playback
@@ -75,7 +16,8 @@ struct Details: View {
     @State private var pending = 0
     @State private var detail: Movie?
     @State private var expanded = false
-    @State private var streams: [Stream] = []
+    @State private var list = StreamList([])
+    @State private var size: SizeBand = .all
     @State private var error: String?
     @State private var loading = true
     @State private var retry = 0
@@ -87,8 +29,6 @@ struct Details: View {
     @State private var season = 0
     @State private var number = 0
     @State private var loadedID = ""
-    @State private var fast: [Stream] = []
-    @State private var seeded: [Stream] = []
     private var target: Movie {
         var item = detail ?? movie
         if movie.kind == "series" {
@@ -97,9 +37,8 @@ struct Details: View {
         }
         return item
     }
-    var results: [Stream] {
-        let sorted = order == "Fast start" ? fast : order == "Most seeders" ? seeded : streams
-        return quality.isEmpty ? sorted : sorted.filter { $0.quality == quality }
+    private var results: [Stream] {
+        list.results(order:order,quality:quality,size:size)
     }
     var episodePicker: some View {
         let seasonSelection = Binding(get:{ season },set:{ value in
@@ -135,19 +74,20 @@ struct Details: View {
                     .help("Retry unavailable add-ons: " + failures.joined(separator:", "))
             }
             Spacer()
-            let qualities = Set(streams.map(\.quality)).filter { !$0.isEmpty }.sorted()
+            let qualities = list.qualities
             DetailMenu(title:"Quality",selection:$quality,
                        options:[("","All qualities")] + qualities.map { ($0,$0) }).frame(width:128)
+            DetailMenu(title:"Size",selection:$size,
+                       options:SizeBand.allCases.map { ($0,$0.rawValue) }).frame(width:126)
+                .help("Reported file size. Ranges include the lower limit and exclude the upper limit.")
             DetailMenu(title:"Order",selection:$order,
-                       options:["Fast start","Most seeders","Add-on order"].map { ($0,$0) }).frame(width:144)
+                       options:["Fast start","Most seeders","Smallest first","Largest first","Add-on order"].map { ($0,$0) }).frame(width:144)
                 .help("Fast start favors smaller files with more reported seeders. Actual speeds depend on connected peers.")
         }
     }
 
     private func present(_ choices: [Stream], for id: String) {
-        streams = choices
-        fast = choices.map { ($0,$0.startupScore) }.sorted { $0.1 > $1.1 }.map { $0.0 }
-        seeded = choices.map { ($0,$0.seeders) }.sorted { $0.1 > $1.1 }.map { $0.0 }
+        list = StreamList(choices)
         loadedID = id
         loading = false
     }
@@ -163,7 +103,7 @@ struct Details: View {
 
     private func fetchStreams() async {
         loading = true; error = nil; quality = ""; resume = true
-        streams = []; fast = []; seeded = []; failures = []; pending = 0
+        list = StreamList([]); size = .all; failures = []; pending = 0
         do {
             if movie.kind == "series" && episodes.isEmpty {
                 let series = try await API.seriesDetails(movie.id,fresh:retry > 0)
@@ -261,6 +201,11 @@ struct Details: View {
             sourceToolbar.padding(.top,16).padding(.bottom,10)
             if loading || (error == nil && loadedID != target.streamID) {
                 ProgressView(movie.kind == "series" && episodes.isEmpty ? "Finding episodes…" : "Finding streams…").frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else if results.isEmpty && !list.all.isEmpty {
+                VStack(spacing:14) {
+                    Text("No sources match these filters.").foregroundStyle(muted)
+                    Button("Clear filters") { quality = ""; size = .all }.buttonStyle(Pill())
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if results.isEmpty {
                 VStack(spacing:16) {
                     Text(error ?? (failures.isEmpty ? "No playable streams found for this title." : "Couldn’t reach " + failures.joined(separator:", ") + "."))
@@ -283,14 +228,11 @@ struct Details: View {
                                 playback.start(target,source,resume,library)
                                 dismiss()
                             } label: { SourceRow(source:source, runtime:(detail ?? movie).runtime) }.buttonStyle(.plain)
-                                .disabled(playback.installing || playback.installMessage != nil)
                         }
                     }
-                }.id("\(loadedID)-\(quality)-\(order)")
+                }.id("\(loadedID)-\(quality)-\(size.rawValue)-\(order)")
             }
-            if let message = playback.installMessage {
-                Text(message).font(.callout).foregroundStyle(muted).padding(.top,12)
-            } else if streams.contains(where:{ $0.infoHash != nil }) {
+            if list.all.contains(where:{ $0.infoHash != nil }) {
                 Text("Peer discovery may reveal your IP. Selecting a torrent shares your IP and the torrent ID with peers and trackers.")
                     .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true).padding(.top,12)
             }

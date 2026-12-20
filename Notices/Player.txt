@@ -1,3 +1,6 @@
-Shelf uses mpv as a separate program. At first launch the app retrieves the unmodified macOS arm64 player from the mpv project's GitHub release and checks the pinned archive digest and code signature. The player is separate from this disk image.
-Release and source  https://github.com/mpv-player/mpv/releases/tag/v0.42.0
-Copyright and license  https://github.com/mpv-player/mpv/blob/v0.42.0/Copyright
+Shelf ships a replaceable build of libmpv 0.42.0 with FFmpeg 8.1.1, libplacebo,
+libass and other components. See Media/ for license texts and credits.
+The standalone macOS clipboard and media key hooks are disabled in this build.
+The corresponding sources, configurations and changes are specified in
+Tools/media.lock and Tools/build-media.sh in the Shelf source tree.
+To replace the library, rebuild it and run build.sh to sign a fresh app.

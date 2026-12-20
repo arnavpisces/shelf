@@ -9,7 +9,7 @@ import SwiftUI
         ("4K HDR","Fallout · S01E01 · The End · HDR10","88","2.8 GB"),
         ("1080p","Fallout · S01E01 · The End · AV1","60","780 MB")
     ].map { quality, title, count, size in
-        Stream(name:quality,title:"\(title)\n👤 \(count) 💾 \(size) ⚙ Demo",description:nil,infoHash:nil,url:nil,fileIdx:nil)
+        Stream(name:quality,title:"\(title)\n👤 \(count) 💾 \(size)",description:nil,infoHash:nil,url:nil,fileIdx:nil)
     }
 
     @MainActor static func save<V:View>(_ content: V, _ size: CGSize, _ name:String) async throws {
@@ -31,7 +31,7 @@ import SwiftUI
     }
     @MainActor static func main() async throws {
         _ = NSApplication.shared
-        let titles = ["tt15239678","tt0816692","tt2278388","tt6751668","tt1877830","tt2543164","tt2582802"]
+        let titles = ["tt15239678","tt2543164","tt2582802","tt0816692","tt2278388","tt1877830","tt6751668"]
         let movies = try await withThrowingTaskGroup(of:Movie.self) { g in
             for id in titles { g.addTask { try await API.movie(id) } }
             var rows:[String:Movie] = [:]

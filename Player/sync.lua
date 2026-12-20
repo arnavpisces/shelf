@@ -1,6 +1,6 @@
 -- Local subtitle alignment. Only the analysis branch is downmixed. The output
 -- branch passes the original audio through without applying EQ or gain.
-local path = os.getenv("SHELF_SYNC_LEVELS")
+local path = mp.get_opt("shelf-levels")
 local label = "shelf_levels"
 local enabled, loaded, filtering = true, false, false
 local status, applied, sid, aid
@@ -79,7 +79,7 @@ mp.register_event("seek",function()
     if filtering then report("Listening") end
 end)
 
--- The helper owns this private directory. FFmpeg prints two lines per 100 ms
+-- Shelf owns this private directory. FFmpeg prints two lines per 100 ms
 -- with the media timestamp and one RMS value. Never save audio or subtitle text.
 local function levels(now)
     local file=io.open(path,"r")

@@ -133,3 +133,62 @@ struct Feature: View {
             .overlay(RoundedRectangle(cornerRadius:18).stroke(.white.opacity(0.08)))
     }
 }
+
+// SwiftUI's macOS Menu centers an intrinsic-width label. Use a native popup
+// for hit testing and keyboard navigation over the entire drawn field.
+private struct Popup: NSViewRepresentable {
+    let title: String
+    let items: [String]
+    let index: Int
+    let choose: (Int) -> Void
+
+    final class Coordinator: NSObject {
+        var select: ((Int) -> Void)?
+        @objc func changed(_ sender: NSPopUpButton) { select?(sender.indexOfSelectedItem) }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame:.zero,pullsDown:false)
+        button.isTransparent = true
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.changed(_:))
+        button.setAccessibilityLabel(title)
+        return button
+    }
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.select = choose
+        if button.itemTitles != items {
+            button.removeAllItems()
+            button.addItems(withTitles:items)
+        }
+        if button.indexOfSelectedItem != index { button.selectItem(at:index) }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+}
+
+struct DetailMenu<Selection: Equatable>: View {
+    let title: String
+    @Binding var selection: Selection
+    let options: [(Selection,String)]
+    @State private var hover = false
+
+    var body: some View {
+        let index = options.firstIndex { $0.0 == selection } ?? 0
+        let value = options.isEmpty ? title : options[index].1
+        HStack(spacing:6) {
+            Text(value).font(.system(size:13,weight:.medium)).lineLimit(1)
+            Spacer(minLength:0)
+            Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold))
+                .foregroundStyle(muted)
+        }.padding(.horizontal,12).frame(maxWidth:.infinity).frame(height:32)
+            .accessibilityHidden(true)
+            .background(.white.opacity(hover ? 0.115 : 0.075),in:RoundedRectangle(cornerRadius:8))
+            .overlay {
+                Popup(title:title,items:options.map(\.1),index:index) { i in
+                    if options.indices.contains(i) { selection = options[i].0 }
+                }
+            }.onHover { hover = $0 }.help("\(title) · \(value)")
+    }
+}

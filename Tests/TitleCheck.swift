@@ -26,7 +26,29 @@ import Foundation
         precondition(source("Title\n👤 1 💾 1.2 GB ⚙ Example").summary == "1 seeder   ·   1.2 GB   ·   Example")
         precondition(source("Title\nAlternate details").summary == "Alternate details")
         precondition(source("Title").summary == "Torrent")
-        print("Source row summaries passed.")
+        let hint = try decoder.decode(Stream.self,from:Data(#"{"title":"Size 10 GB","behaviorHints":{"videoSize":"1073741824"}}"#.utf8))
+        let numeric = try decoder.decode(Stream.self,from:Data(#"{"title":"Other","behaviorHints":{"videoSize":2147483648}}"#.utf8))
+        let unknown = try decoder.decode(Stream.self,from:Data(#"{"title":"Unknown","behaviorHints":{"videoSize":false}}"#.utf8))
+        precondition(hint.megabytes == 1024 && numeric.megabytes == 2048 && unknown.megabytes == nil)
+        precondition(source("4,5 GiB").megabytes == 4608 && source("1 TB").megabytes == 1048576)
+        precondition(source("Film 1080p 20Mbps").megabytes == nil)
+        for (band,gb) in zip([SizeBand.small,.medium,.large,.hd,.high,.huge],[0.99,1,2,5,10,20]) {
+            precondition(SizeBand.allCases.filter { $0.includes(gb*1024) } == [.all,band])
+        }
+        let list = StreamList([numeric,unknown,hint,pack,source("5.4 GB")])
+        precondition(list.results(order:"Smallest first",quality:"",size:.all).first?.title == pack.title)
+        precondition(list.results(order:"Largest first",quality:"",size:.all).last?.title == unknown.title)
+        precondition(list.results(order:"Fast start",quality:"1080p",size:.hd).map(\.title) == ["5.4 GB"])
+        precondition(list.results(order:"Fast start",quality:"1080p",size:.medium).isEmpty)
+        precondition(list.results(order:"Add-on order",quality:"",size:.unknown).count == 1)
+        let many = StreamList(Array(repeating:pack,count:500))
+        let start = ProcessInfo.processInfo.systemUptime
+        for _ in 0..<100 {
+            let filtered = many.results(order:"Smallest first",quality:"1080p",size:.small)
+            precondition(filtered.count == 500)
+        }
+        print("500 sources, mean filter time", (ProcessInfo.processInfo.systemUptime-start)*10, "ms")
+        print("Source rows, file sizes, filters and ordering passed.")
         print("Legacy bookmarks, metadata merge, IMDb URL and credits round-trip passed.")
     }
 }

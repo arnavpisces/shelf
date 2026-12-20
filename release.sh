@@ -14,3 +14,16 @@ hdiutil create -quiet -fs HFS+ -volname Shelf -srcfolder "$temp/stage" -format U
 hdiutil verify -quiet "$temp/$image"
 mv "$temp/$image" .build/
 (cd .build && shasum -a 256 "$image" > "$image.sha256" && ls -lh "$image")
+# Keep the exact upstream source archives and local build recipe available
+# alongside the binary for redistribution, outside the installer.
+sources="Shelf-$version-media-sources.zip"
+mkdir -p "$temp/source/Tools" "$temp/source/.build/media"
+cp Tools/{build-media.sh,media.lock} "$temp/source/Tools/"
+while read -r name digest url; do
+    file=".build/media/$name.tar"
+    echo "$digest  $file" | shasum -a256 -c - >/dev/null
+    cp "$file" "$temp/source/.build/media/"
+done < Tools/media.lock
+(cd "$temp/source" && zip -q -0 -X -r "../$sources" Tools .build/media)
+mv "$temp/$sources" .build/
+(cd .build && shasum -a 256 "$sources" > "$sources.sha256")

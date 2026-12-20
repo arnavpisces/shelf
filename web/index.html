@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shelf — A native movie and TV player for Mac</title>
-<meta name="description" content="Discover films, follow series and resume playback with Shelf, a native player for Apple silicon. Local watch history, automatic subtitle timing and a 6.8 MB installer.">
+<meta name="description" content="Discover films, follow series and resume playback with Shelf, a native player for Apple silicon. One 10.9 MB download includes the player and automatic subtitle timing.">
 <meta name="theme-color" content="#0b0b0d">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://getshelf-mac.pages.dev/">
 <meta property="og:title" content="Shelf — A native movie and TV player for Mac">
-<meta property="og:description" content="Discover your next film, keep up with a series and pick up where you left off. Built for Apple silicon.">
+<meta property="og:description" content="Browse movies and series, connect your own add-ons and watch in the same window. One 10.9 MB download for Apple silicon.">
 <meta property="og:image" content="https://getshelf-mac.pages.dev/assets/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -39,12 +39,12 @@
   <div class="intro">
     <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
     <h1>Pick a movie. <em>Press play.</em></h1>
-    <p>Shelf is a native Mac player for movies and TV. Discover titles, bring your own stream add-ons and pick up where you left off.</p>
+    <p>Find a movie or series, choose a stream from your add-ons and watch in the same window. Shelf includes a native player built for Apple silicon.</p>
     <div class="actions">
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.5.0/Shelf-0.5.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.0/Shelf-0.6.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
       <a class="secondary" href="#addons">Set up add-ons<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></svg></a>
     </div>
-    <p class="requirements"><strong>6.8 MB DMG</strong> · Apple silicon · macOS 15+<br>One-time player download of 48.8 MB</p>
+    <p class="requirements"><strong>10.9 MB</strong> · Player included · macOS 15+</p>
   </div>
   <div class="cinema">
     <div class="light" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -58,20 +58,31 @@
   <div class="wrap">
     <div class="compare">
       <div>
-        <h2>Shelf opened in<br><em>274 milliseconds.</em></h2>
-        <p>Shelf’s median time to open a window was <strong>68% shorter</strong> than Stremio’s across six launches each on an Apple M2. Shelf ran natively and Stremio ran through Rosetta.</p>
+        <h2>Local playback in<br><em>228 milliseconds.</em></h2>
+        <p>Shelf 0.6 plays video directly in the app. In our local H.264 MP4 test, the built-in player cut median startup time by <strong>66%</strong> compared with the separate player in Shelf 0.5.</p>
       </div>
-      <div class="chart">
-        <div class="row"><strong>Shelf <span>0.5.0</span></strong><span>274 ms</span></div><div class="track"><div class="bar shelf"></div></div>
-        <div class="row"><strong>Stremio <span>4.4.182 · Intel</span></strong><span>868 ms</span></div><div class="track"><div class="bar"></div></div>
-        <p>Median app launch time. Playback and buffering times vary by source and connection.</p>
+      <div class="chart" role="group" aria-label="Median playback startup for a local H.264 MP4">
+        <div class="row"><strong>Shelf 0.6 <span>Built-in player</span></strong><span>228 ms</span></div><div class="track"><div class="bar shelf"></div></div>
+        <div class="row"><strong>Shelf 0.5 <span>External player</span></strong><span>666 ms</span></div><div class="track"><div class="bar"></div></div>
+        <p>Five runs per player on an Apple M2. Streaming adds time for the source to connect and buffer.</p>
+      </div>
+    </div>
+    <div class="compare launch">
+      <div>
+        <h2>Shelf opened in<br><em>348 milliseconds.</em></h2>
+        <p>On the same Mac, Shelf took <strong>69% less time</strong> than Stremio to open a window. Shelf ran natively on Apple silicon. Stremio’s Intel build ran through Rosetta.</p>
+      </div>
+      <div class="chart" role="group" aria-label="Median time to open a window">
+        <div class="row"><strong>Shelf <span>0.6.0</span></strong><span>348 ms</span></div><div class="track"><div class="bar shelf"></div></div>
+        <div class="row"><strong>Stremio <span>4.4.182 · Intel</span></strong><span>1,108 ms</span></div><div class="track"><div class="bar"></div></div>
+        <p>Median of six launches per app. This test excludes catalog loading and video playback.</p>
       </div>
     </div>
     <details>
-      <summary>How launch time was measured</summary>
+      <summary>How we measured performance</summary>
       <div class="methods">
-        <p>After a warm-up, each app launched six times in alternating order on an Apple M2 running macOS 27.2.1. Timing began at the launch request and ended when macOS registered a main window, including background windows.</p>
-        <p>Shelf had completed its initial setup. A separate Stremio session remained open throughout the test. The benchmark excludes catalog loading, video startup and download speed. <a href="https://github.com/arnavpisces/shelf/blob/main/BENCHMARKS.md">View results and test code ↗</a></p>
+        <p>We timed each player from the request to open a local 720p file until mpv signaled playback. A separate HEVC MKV test took 215 ms in Shelf 0.6 and 677 ms in 0.5. These tests exclude network traffic and peer discovery.</p>
+        <p>For app launch, we alternated six runs per app after a warm-up on an Apple M2 running macOS 27.2.1. Timing stopped when macOS registered a main window. An existing Stremio session stayed open. <a href="https://github.com/arnavpisces/shelf/blob/v0.6.0/BENCHMARKS.md">View results and test code ↗</a></p>
       </div>
     </details>
   </div>
@@ -83,9 +94,9 @@
       <button type="button" aria-pressed="false" data-view="discover">Explore the catalog</button>
       <p>Browse movies and TV shows separately. Move the slider from Local to Global to mix regional picks with international favorites, or search by title or IMDb ID.</p>
       <button type="button" aria-pressed="false" data-view="episodes">Connect your add-ons</button>
-      <p>Add your own stream providers, pick an episode and compare results in one list. Filter by resolution or sort by add-on, seeders or estimated startup speed.</p>
+      <p>Add a stream provider and compare sources for a movie or episode. Filter by resolution and file size, then sort by size, seeders or estimated startup speed.</p>
       <button type="button" aria-pressed="true" data-view="player">Control playback</button>
-      <p>Pause, jump 15 seconds, switch to full screen or adjust subtitles from the playback bar. Right-click for audio tracks, chapters and playback speed.</p>
+      <p>Pause, jump 15 seconds, go full screen or adjust subtitles without leaving the video. Right-click for audio tracks, chapters and playback speed.</p>
     </div>
     <div id="preview"><img loading="lazy" src="assets/player.webp" alt="Playback controls and subtitle settings over the Shelf title card"></div>
   </div>
@@ -96,7 +107,7 @@
     </article>
     <article>
       <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h2m3 0h7M6 16h7m3 0h2"/></svg>
-      <h3>Fine-tune subtitles</h3><p>Adjust size, color and delay while you watch. Automatic sync analyzes audio locally to correct timing offsets in text subtitles.</p>
+      <h3>Fine-tune subtitles</h3><p>Adjust size, color and delay while you watch. Auto sync uses audio on your Mac to adjust text subtitles that appear too early or too late.</p>
     </article>
     <article>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5v14l9-7zm10 0v14l9-7z"/></svg>
@@ -108,13 +119,13 @@
   <div class="install wrap">
     <div>
       <h2>Get Shelf<br><em>for Mac.</em></h2>
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.5.0/Shelf-0.5.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
-      <p class="requirements">Version 0.5.0 · <strong>6.8 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.0/Shelf-0.6.0-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <p class="requirements">Shelf 0.6.0 · <strong>10.9 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
     </div>
     <div class="faq">
       <details open><summary>How do I install Shelf?</summary>
-        <p>Open the DMG and drag Shelf into Applications. On first launch, Shelf downloads and verifies the mpv player (48.8 MB). You can browse during setup.</p>
-        <p>This release uses an ad hoc signature and has no Apple notarization. macOS may block it. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.5.0">release notes and checksum</a> before installing.</p>
+        <p>Open the DMG and drag Shelf into Applications. The 10.9 MB download includes the player. Shelf uses about 32 MB of disk space, plus temporary space while you watch.</p>
+        <p>This release uses an ad hoc signature and has no Apple notarization. macOS may block it. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.6.0">release notes and checksum</a> before installing.</p>
       </details>
       <details id="addons"><summary>How do I add a stream provider?</summary>
         <p>Shelf comes with a catalog and no stream providers. Open <strong>Add-ons</strong> or press <kbd>⌘,</kbd>, paste a trusted Stremio-compatible HTTPS or stremio:// manifest link, check the host and choose <strong>Add</strong>. You can disable or remove each add-on at any time.</p>
@@ -128,7 +139,7 @@
         <p>Select an embedded track or drag a subtitle file onto the video. Automatic timing works best with clear dialogue and a consistent delay. You can adjust the delay manually. Image-based subtitles have fixed styling.</p>
       </details>
       <details><summary>Where can I find the source code?</summary>
-        <p>The <a href="https://github.com/arnavpisces/shelf">GitHub repository</a> includes the SwiftUI interface, Go streaming engine, mpv controls, build instructions and tests. You can also <a href="https://github.com/arnavpisces/shelf/issues">report an issue</a> there.</p>
+        <p>The <a href="https://github.com/arnavpisces/shelf">GitHub repository</a> includes the SwiftUI interface, Go streaming engine, embedded libmpv player, build instructions and tests. You can also <a href="https://github.com/arnavpisces/shelf/issues">report an issue</a> there.</p>
       </details>
     </div>
   </div>

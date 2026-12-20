@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
@@ -29,9 +28,6 @@ import (
 type source struct {
 	InfoHash string
 	FileIdx  *int
-	URL      string
-	Title    string
-	Start    int
 }
 
 func emit(format string, args ...any) { fmt.Printf(format+"\n", args...) }
@@ -40,14 +36,6 @@ func main() {
 	debug.SetMemoryLimit(80 << 20)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if len(os.Args) == 2 && os.Args[1] == "--setup" {
-		if err := setupPlayer(ctx); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		fmt.Println(playerPath())
-		return
-	}
 	dir, err := os.MkdirTemp("/tmp", "shelf-")
 	if err != nil {
 		emit("error Cannot create playback cache.")
@@ -74,8 +62,7 @@ func main() {
 	}
 	// The parent keeps the pipe open for the lifetime of the session.
 	go func() { _, _ = io.Copy(io.Discard, input); cancel() }()
-	player := playerPath()
-	if err := run(ctx, src, player, dir, warm); err != nil && ctx.Err() == nil {
+	if err := run(ctx, src, dir, warm); err != nil && ctx.Err() == nil {
 		emit("error %s", err)
 	}
 }
@@ -141,14 +128,7 @@ func pick(files []*torrent.File, idx *int) (*torrent.File, error) {
 	return f, nil
 }
 
-func run(ctx context.Context, s source, player, dir string, c *torrent.Client) error {
-	if s.URL != "" {
-		u, e := url.Parse(s.URL)
-		if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
-			return errors.New("Unsupported stream URL.")
-		}
-		return play(ctx, dir, player, s, s.URL)
-	}
+func run(ctx context.Context, s source, dir string, c *torrent.Client) error {
 	hash, e := hex.DecodeString(s.InfoHash)
 	if e != nil || len(hash) != 20 {
 		return errors.New("Invalid torrent ID.")
@@ -171,18 +151,10 @@ func run(ctx context.Context, s source, player, dir string, c *torrent.Client) e
 	}
 	session, stop := context.WithCancel(ctx)
 	go stats(session, t)
-	// Launch mpv while we acquire metadata. Send its URL once the file is known.
-	load := make(chan string, 1)
-	done := make(chan struct{})
-	var playerErr error
-	go func() { defer close(done); playerErr = launch(session, dir, player, s, load) }()
-	defer func() { stop(); <-done }()
-
+	defer stop()
 	select {
 	case <-session.Done():
 		return nil
-	case <-done:
-		return playerErr
 	case <-time.After(60 * time.Second):
 		return errors.New("No metadata after 60 seconds. Try a source with more seeders.")
 	case <-t.GotInfo():
@@ -200,10 +172,9 @@ func run(ctx context.Context, s source, player, dir string, c *torrent.Client) e
 		return errors.New("Could not open a local playback port.")
 	}
 	defer closeServer()
-	emit("buffer")
-	load <- address
-	<-done
-	return playerErr
+	emit("ready %s", address)
+	<-session.Done()
+	return nil
 }
 
 func stats(ctx context.Context, t *torrent.Torrent) {
@@ -327,108 +298,4 @@ func windowFor(length int64) torrent.ReadaheadFunc {
 			return min(limit, (12<<20)+2*(read-(2<<20)))
 		}
 	}
-}
-
-func play(ctx context.Context, dir, player string, s source, address string) error {
-	load := make(chan string, 1)
-	load <- address
-	return launch(ctx, dir, player, s, load)
-}
-
-func launch(ctx context.Context, dir, player string, s source, load <-chan string) error {
-	session, stop := context.WithCancel(ctx)
-	defer stop()
-	socket := filepath.Join(dir, "state")
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	controls := filepath.Join(filepath.Dir(exe), "../Resources/controls.lua")
-	if filepath.Base(exe) == "stream-test" {
-		controls = filepath.Join(filepath.Dir(exe), "../Player/controls.lua")
-	}
-	if _, err := os.Stat(controls); err != nil {
-		return errors.New("Missing playback controls. Rebuild Shelf.")
-	}
-	args := []string{
-		"--no-osc", "--no-osd-bar", "--script=" + controls, "--script=" + filepath.Join(filepath.Dir(controls), "sync.lua"), "--demuxer-seekable-cache=yes",
-		"--cache-pause-wait=0.6", "--stream-buffer-size=64KiB",
-		"--no-config", "--no-ytdl", "--no-autoload-files", "--no-access-references",
-		"--hwdec=videotoolbox", "--cache=yes", "--demuxer-max-bytes=32MiB",
-		"--demuxer-max-back-bytes=16MiB", "--network-timeout=75", "--idle=once",
-		"--input-ipc-server=" + socket, "--force-media-title=" + s.Title,
-		"--title=${media-title}", "--start=" + fmt.Sprint(max(0, s.Start)),
-	}
-	cmd := exec.CommandContext(session, player, args...)
-	cmd.Env = append(os.Environ(), "SHELF_SYNC_LEVELS="+filepath.Join(dir, "levels"))
-	if err := cmd.Start(); err != nil {
-		return errors.New("Cannot launch mpv. Restart Shelf to check player setup.")
-	}
-	// Keep direct stream URLs and the local access token out of the process list.
-	go func() {
-		select {
-		case <-session.Done():
-			return
-		case address := <-load:
-			if err := observe(session, socket, address); err != nil {
-				stop()
-			}
-		}
-	}()
-	if err := cmd.Wait(); err != nil && ctx.Err() == nil {
-		return errors.New("Playback failed. Try a different source or check your connection.")
-	}
-	return nil
-}
-
-func observe(ctx context.Context, socket, address string) error {
-	expires := time.Now().Add(10 * time.Second)
-	for ctx.Err() == nil {
-		conn, err := net.Dial("unix", socket)
-		if err != nil {
-			if time.Now().After(expires) {
-				return err
-			}
-			time.Sleep(25 * time.Millisecond)
-			continue
-		}
-		defer conn.Close()
-		if err := json.NewEncoder(conn).Encode(map[string]any{"command": []string{"loadfile", address, "replace"}}); err != nil {
-			return err
-		}
-		reader := bufio.NewScanner(conn)
-		for ctx.Err() == nil {
-			conn.SetDeadline(time.Now().Add(3 * time.Second))
-			fmt.Fprintln(conn, `{"command":["get_property","time-pos"],"request_id":1}`)
-			fmt.Fprintln(conn, `{"command":["get_property","duration"],"request_id":2}`)
-			var pos *float64
-			for reader.Scan() {
-				var r struct {
-					ID   int `json:"request_id"`
-					Data *float64
-				}
-				if json.Unmarshal(reader.Bytes(), &r) != nil {
-					continue
-				}
-				if r.ID == 1 {
-					pos = r.Data
-				}
-				if r.ID == 2 {
-					if pos != nil && r.Data != nil {
-						emit("position %d %d", int(*pos), int(*r.Data))
-					}
-					break
-				}
-			}
-			if reader.Err() != nil {
-				return reader.Err()
-			}
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-time.After(time.Second):
-			}
-		}
-	}
-	return nil
 }

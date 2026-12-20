@@ -1,23 +1,140 @@
 import SwiftUI
 
-@main struct CheckPlayback {
-    @MainActor static func main() async throws {
-        let playback = Playback(), library = Library()
-        let sample = Movie(id:"local",name:"Local demo",releaseInfo:nil,runtime:nil,imdbRating:nil,
-            description:nil,poster:nil,background:nil,genres:nil)
-        let stream = Stream(name:nil,title:nil,description:nil,infoHash:String(repeating:"0",count:40),url:nil,fileIdx:1)
+@main @MainActor struct CheckPlayback {
+    static var now: Double { ProcessInfo.processInfo.systemUptime }
+    static let sample = Movie(id:"local",name:"Shelf",releaseInfo:nil,runtime:nil,imdbRating:nil,
+        description:nil,poster:nil,background:nil,genres:nil)
+    static let stream = Stream(name:nil,title:nil,description:nil,infoHash:String(repeating:"0",count:40),url:nil,fileIdx:1)
+    static let playback = Playback(), library = Library()
+    static let window = NSWindow(contentRect:NSRect(x:40,y:130,width:960,height:540),
+        styleMask:[.titled,.resizable,.closable,.fullSizeContentView],backing:.buffered,defer:false)
+    static func wait(_ label: String, seconds: Double = 6, _ condition: () -> Bool) async throws {
+        let end = now + seconds
+        while !condition() {
+            if let error = playback.error { throw Failure(error) }
+            if now > end { throw Failure("Timed out waiting for \(label)") }
+            try await Task.sleep(for:.milliseconds(10))
+        }
+    }
+    static func show(_ p: PlayerSession) {
+        let view = NSHostingView(rootView:PlayerView(player:p).ignoresSafeArea().preferredColorScheme(.dark))
+        window.contentView = view
+        window.orderFrontRegardless()
+        print("window",window.windowNumber)
+    }
+    static func loaded(_ p: PlayerSession, _ t: Double) async throws {
+        try await wait("render and restart") { p.firstFrame != nil && p.restart != nil && p.duration > 0 }
+        print("first-render-ms",Int(1000*(p.firstFrame!-t)),"restart-ms",Int(1000*(p.restart!-t)),p.decoder)
+        guard p.decoder.hasPrefix("videotoolbox") else { throw Failure("Hardware decoding inactive") }
+    }
+    static func direct(_ path: String) async throws {
+        let t = now
+        let p = PlayerSession(movie:sample,library:library,resume:false)
+        p.finish = { failure in playback.error = failure ?? "Unexpected end" }
+        p.start()
+        print("setup-ms",Int((now-t)*1000))
+        p.set("mute","yes")
+        let track = ProcessInfo.processInfo.environment["SHELF_TRACK"]
+        if let track { p.set("sid",track); p.set("speed","2") }
+        p.address = path
+        show(p)
+        defer { p.close() }
+        try await loaded(p,t)
+        if let shot = ProcessInfo.processInfo.environment["SHELF_SHOT"] {
+            p.set("sid","1")
+            p.seek(67)
+            try await wait("preview seek") { p.position >= 66 }
+            guard let key = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:now,
+                 windowNumber:window.windowNumber,context:nil,characters:"c",charactersIgnoringModifiers:"c",isARepeat:false,keyCode:8) else { throw Failure("No key") }
+            NSApp.postEvent(key,atStart:false)
+            try await Task.sleep(for:.milliseconds(550))
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+            capture.arguments = ["-x","-o","-l",String(window.windowNumber),shot]
+            try capture.run()
+            capture.waitUntilExit()
+            guard capture.terminationStatus == 0 else { throw Failure("Screenshot failed") }
+        } else if let track {
+            let expected = [1: -1.2, 2: 0.0, 3: 0.8][Int(track)!]!
+            try await wait("caption sample",seconds:50) { p.position > 45 }
+            print("track",p.sid,"offset",p.delay,p.sync)
+            guard p.subtitles.count == 3, p.sid == Int(track), abs(p.delay-expected) < 0.16,
+                  p.sync == "Aligned" || p.sync == "Adjusted" else { throw Failure("Unexpected subtitle offset") }
+        } else {
+            try await wait("frames") { p.position > 0.3 }
+            let seek = now
+            p.seek(4)
+            try await wait("seek") { p.position >= 3.95 && p.restart! > seek }
+            print("seek-ms",Int(1000*(p.restart!-seek)))
+        }
+    }
+    static func loopback() async throws {
+        let t = now
         playback.start(sample,stream,false,library)
-        var seen = false
-        for _ in 0..<30 {
-            try await Task.sleep(for:.seconds(1))
-            print(playback.status, playback.error ?? "")
-            if playback.status.contains("Playing") { seen = true }
-            if playback.title.isEmpty { break }
+        guard let p = playback.session else { throw Failure("No playback") }
+        show(p)
+        try await loaded(p,t)
+        try await wait("play") { p.position > 0.4 }
+        p.togglePause()
+        try await wait("pause") { p.paused }
+        p.seek(8)
+        try await wait("paused seek") { abs(p.position-8)<0.2 }
+        p.seek(-2,relative:true)
+        try await wait("relative seek") { abs(p.position-6)<0.2 }
+        p.addSubtitle(URL(fileURLWithPath:".build/check.srt"))
+        try await wait("subtitle file") { p.sid == 1 && p.subtitles.count == 1 }
+        p.adjustDelay(0.3)
+        p.set("sub-scale","1.2")
+        p.set("sub-color","#FFFF00")
+        try await Task.sleep(for:.milliseconds(260))
+        print("captions",p.delay,p.autoSync,p.scale,p.color,p.sync)
+        try await wait("subtitle appearance") { abs(p.delay-0.3) < 0.001 && !p.autoSync && abs(p.scale-1.2) < 0.001 && p.color.hasSuffix("FFFF00") }
+        p.setAuto(true)
+        p.set("sid","no")
+        p.set("speed","1.25")
+        p.set("volume","25")
+        try await wait("controls") { p.sid == 0 && p.autoSync && p.speed == 1.25 && p.volume == 25 }
+        p.togglePause()
+        try await wait("unpause") { p.position > 7 }
+        playback.stop()
+        guard let recent = library.progress(sample), recent.position >= 7 else { throw Failure("Missing history") }
+        playback.start(sample,stream,true,library)
+        guard let second = playback.session else { throw Failure("No resumed session") }
+        show(second)
+        try await wait("resume") { second.position >= Double(recent.position - 3) && second.restart != nil }
+        second.seek(13)
+        try await wait("EOF") { playback.session == nil }
+        guard library.progress(sample) == nil, playback.error == nil else { throw Failure("Unexpected EOF state") }
+        playback.start(sample,stream,false,library)
+        playback.stop()
+        try await Task.sleep(for:.milliseconds(300))
+        guard playback.session == nil, playback.error == nil else { throw Failure("Late event after stop") }
+        print("Loopback playback, controls, resume, EOF and cancellation passed.")
+    }
+    static func main() {
+        let app = NSApplication.shared
+        setbuf(stdout,nil)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.appearance = NSAppearance(named:.darkAqua)
+        Task {
+            do {
+                let paths = CommandLine.arguments.dropFirst()
+                if paths.isEmpty { try await loopback() }
+                for path in paths {
+                    print(URL(fileURLWithPath:path).lastPathComponent)
+                    try await direct(path)
+                    window.contentView = nil
+                    try await Task.sleep(for:.milliseconds(180))
+                }
+                try await Task.sleep(for:.milliseconds(300))
+                exit(0)
+            } catch {
+                print("FAIL",error.localizedDescription)
+                playback.stop()
+                exit(1)
+            }
         }
-        guard playback.error == nil, playback.title.isEmpty, seen,
-              let progress = library.progress(sample), progress.position > 5 else {
-            throw Failure("Playback events did not reach Swift")
-        }
-        library.recent.removeAll { $0.id == "local" }
+        app.run()
     }
 }

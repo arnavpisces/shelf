@@ -92,7 +92,9 @@ p strong,.faq a,.methods a{font-weight:500;color:#eee}
 .row>span{font:37px/1 var(--serif);letter-spacing:-.01em}
 .track{background:#26262a;height:10px;margin:12px 0 27px;border-radius:5px;overflow:hidden}
 .bar{height:100%;background:#73737c;border-radius:5px;transform-origin:left}
-.shelf{background:linear-gradient(90deg,#f66842,#ffcd80);width:31.59%}
+.shelf{background:linear-gradient(90deg,#f66842,#ffcd80);width:34.23%}
+.launch .shelf{width:31.36%}
+.launch{border-top:1px solid var(--line);padding-top:clamp(32px,4vw,56px)}
 .chart p{font-size:15px}
 details,.choices button{border-top:1px solid var(--line)}
 summary,.choices button{list-style:none;display:flex;justify-content:space-between;gap:20px;padding:22px 0;font-weight:500;align-items:center}

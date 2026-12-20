@@ -2,15 +2,17 @@
 
 **Find a movie, pick a stream and press play.** A small native player for Apple silicon Macs with a focused TV and movie catalog, user-installed stream add-ons and local watch history.
 
-[Download the Mac DMG](https://github.com/arnavpisces/shelf/releases/download/v0.5.0/Shelf-0.5.0-arm64.dmg) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
+[Download Shelf 0.6.0 for Mac · 10.9 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.0/Shelf-0.6.0-arm64.dmg) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
 
 ![Shelf Discover with the Local and Global controls](web/assets/discover.webp)
 
 ## Install
 
-1. Use an Apple silicon Mac running macOS 15 or newer. Download the DMG and its SHA-256 file from the [release](https://github.com/arnavpisces/shelf/releases/tag/v0.5.0). In the download folder, run `shasum -a 256 -c Shelf-0.5.0-arm64.dmg.sha256`.
-2. Open the image and drag Shelf into Applications. This preview is ad hoc signed and has no Apple notarization. macOS may block the first launch. Check the source and checksum, then review [Apple’s instructions](https://support.apple.com/en-us/102445) if needed.
-3. Browse while the player installs. The 6.8 MB DMG includes the interface, networking helper and playback controls. On first launch Shelf downloads [mpv 0.42.0](https://github.com/mpv-player/mpv/releases/tag/v0.42.0) from GitHub once (48.8 MB), checks the pinned SHA-256 and app signature, and installs it under `~/Library/Application Support/Shelf/`. Allow roughly 135 MB for the app and player together, plus temporary setup and playback space.
+Shelf requires an Apple silicon Mac running macOS 15 or later. The **10.9 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
+
+1. Download the DMG and checksum from the [0.6.0 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.0). In the download folder, run `shasum -a 256 -c Shelf-0.6.0-arm64.dmg.sha256`.
+2. Open the image and drag Shelf into Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks it, check the source and checksum and review [Apple’s instructions](https://support.apple.com/en-us/102445).
+3. Open Shelf and connect a stream provider. Upgrading preserves your library and saved add-ons. Shelf 0.6 leaves any previous standalone player installation in place.
 
 ## Add a stream provider
 
@@ -24,12 +26,12 @@ Links with a configuration path default to session-only use. **Remember after qu
 
 Shelf supports the **stream** resource for IMDb movies and series, including direct HTTPS media and BitTorrent info hashes. Unsupported resources include external website links, streams requiring custom headers, catalog extensions, metadata extensions and subtitle search. Paste links in Shelf. It does not claim the system-wide Stremio URL handler.
 
-## Watch
+## Watch in 0.6.0
 
 - Choose **Movies** or **TV Shows**. Search by name or IMDb ID with **⌘F**. Adjust Local–Global, change your region or shuffle. Ranking uses ratings, genre variety, daily rotation, Saved and Continue Watching.
-- Open a title for the synopsis, cast, IMDb link, seasons and episodes. Filter by quality. **Fast start** balances reported seeders and file size and puts direct HTTPS options first. The MiB/s number estimates the average speed a release needs. Hover to see the provider’s full text.
-- Move the pointer to see buffered ranges and playback controls. Drag the timeline and release to seek once. Use **Space** to pause, **← / →** to seek, **F** for fullscreen or **Q** to close. Right-click for audio, speed, chapters and other controls.
-- **CC** opens a panel attached to the bottom bar. Switch tracks, change colour, size or delay, or drop a subtitle file on the video. Click the numeric values to reset them. Manual delay disables auto-sync for that player session until switched back on.
+- Open a title for the synopsis, cast, IMDb link, seasons and episodes. Combine quality and size filters. Each size band includes its lower limit. Sources without a size appear under **All sizes** and **Unknown size**. Choose **Smallest first** or **Largest first** to sort known sizes and leave unknown ones at the end. **Fast start** balances reported seeders and file size and puts direct HTTPS options first. The MiB/s number estimates the average speed a release needs. Hover to see the provider’s full text.
+- Playback opens inside Shelf. Move the pointer to see buffered ranges and playback controls. Drag the timeline and release to seek once. Use **Space** to pause, **← / →** to seek, **F** for fullscreen or **Q** to close. Right-click for audio, speed, chapters and other controls.
+- **CC** or **C** opens a panel attached to the bottom bar. Switch tracks, change colour, size or delay, or drop a subtitle file on the video. Click the numeric values to reset them. Manual delay disables auto-sync for that player session until switched back on.
 - Reopen a saved title or resume the latest in-progress episode. Right-click a poster to remove progress or a bookmark.
 
 | Episodes and source selection | Playback and subtitles |
@@ -40,7 +42,7 @@ Screenshots are rendered from the app with a curated demo catalog and illustrati
 
 ## Speed and scope
 
-Shelf registered a main window in a median **274 ms**, compared with **868 ms** for Stremio on one M2 Mac. Six measured launches per app, alternating order. Shelf was native, Stremio was the Intel build under Rosetta with an existing instance open. This is a window launch test only. [Read the methodology, limitations and raw numbers](BENCHMARKS.md).
+Shelf 0.6.0 opened a window in **347.5 ms** at the median of six launches on an Apple M2. Stremio 4.4.182 took **1108 ms** using Rosetta on the same Mac. In a separate local H.264 MP4 test, median playback startup fell from **666 ms** in Shelf 0.5 to **228 ms** in 0.6. The playback test excludes network buffering. [Read the methodology and limitations](BENCHMARKS.md).
 
 Shelf intentionally leaves out cross-device accounts, an add-on marketplace, live TV guides and subtitle search. Stream availability, startup time and playback quality depend on external services, file characteristics and reachable peers.
 
@@ -49,21 +51,23 @@ Shelf intentionally leaves out cross-device accounts, an add-on marketplace, liv
 - SwiftUI renders the library. Artwork is downsampled. Normalized public catalog pages are cached on disk for 30 minutes with stale fallback. Recent episode and torrent-only lists for each add-on are reused in memory for 90 seconds.
 - [Cinemeta](https://v3-cinemeta.strem.io/manifest.json) supplies the global catalog. India also uses [IndiaStreams](https://indiastreams.rdata.in/configure/) trends. Other regions use production country matches when available. Region defaults to the Mac locale. There is no GPS or IP lookup. Requests for metadata, artwork and source lists reach third parties and reveal your IP and the requested data.
 - The Go helper uses [anacrolix/torrent](https://github.com/anacrolix/torrent). Opening a source list can bootstrap the general DHT, where nodes can see your IP. Only selecting a torrent sends the helper its hash and joins that swarm. Peers and trackers can see your IP and torrent identifier. File uploads and automatic port forwarding are disabled. A tokenized loopback server handles ranges. The rolling piece cache targets 512 MiB on disk plus storage overhead and is removed on normal exit.
-- mpv and FFmpeg use VideoToolbox when available. The local subtitle timing algorithm compares text cue activity and speech-band energy for consistent offsets within about four seconds. It needs multiple cues and typically 25 seconds or more of playback. Music, sparse dialogue and different edits can confuse it. Temporary timing and level data are local. Image subtitles cannot be recoloured or automatically aligned.
+- Shelf initializes libmpv on selection. A native SwiftUI overlay controls a hardware-accelerated video surface via the mpv render API. HTTPS streams go directly to libmpv. The Go helper serves torrents over loopback. FFmpeg uses VideoToolbox when available. The custom codec set covers common movie formats, including H.264, HEVC, AV1 and VP9. See [the build recipe](Tools/build-media.sh) for the exact list. The local subtitle timing algorithm compares text cue activity and speech-band energy for consistent offsets within about four seconds. It needs multiple cues and typically 25 seconds or more of playback. Music, sparse dialogue and different edits can confuse it. Temporary timing and level data are local. Image subtitles cannot be recoloured or automatically aligned.
 - Shelf supplies no media. Only play content you have permission to access. Shelf is independent of Stremio and other providers.
 
 ## Build and test
 
-Use macOS on Apple silicon, Xcode command line tools and Go with automatic toolchain selection enabled. The Go module pins the toolchain version. Python 3 is used for notices and synthetic captions. The local playback tests also use the FFmpeg CLI with libx264.
+Use macOS on Apple silicon, Xcode command line tools, pkg-config and Go with automatic toolchain selection enabled. The Go module pins the toolchain version. The first build uses Python 3 with venv and pip to set up Meson and Ninja, downloads the archives in [media.lock](Tools/media.lock), verifies their SHA-256 digests and builds a cached libmpv dylib under `.build/media`. Subsequent builds reuse it until the recipe or lock file changes. The local playback tests also use the FFmpeg CLI with libx264.
 
 ~~~sh
 ./build.sh                         # Shelf.app, ad hoc signed
 ./test.sh                          # add-ons, metadata, formatting and loopback tests
 ./test.sh --network                # also checks live catalogs, episodes and artwork
-./test.sh --play                   # local peer playback using the installed player
+./test.sh --play                   # embedded playback and controls with local peers
 ./Tests/subtitles.sh               # synthetic audio and three known sync offsets
-./release.sh                       # local compressed DMG and SHA-256 in .build/
+./release.sh                       # DMG, separate media source archive and checksums in .build/
 ~~~
+
+Keep the matching media source ZIP with any redistributed release. It contains the input archives, lockfile and build script for the replaceable library. For local timing measurements after `./test.sh --play`, run `python3 Tests/benchmark.py` with optional local H.264 or HEVC paths. See [playback measurements](BENCHMARKS.md#embedded-playback).
 
 For an optional live stream lookup, supply a non-secret manifest URL in the `SHELF_TEST_MANIFEST` environment variable when running `./test.sh`. The check requests the movie ID `tt1254207` without joining a swarm.
 

@@ -215,35 +215,18 @@ struct Home: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:26) { page }.padding(.horizontal,30).padding(.bottom,30)
             }.id("\(saved)-\(kind)-\(search)-\(shuffle)")
-            if let message = playback.installMessage {
-                HStack {
-                    if playback.installing { ProgressView().controlSize(.small) }
-                    Text(message).font(.callout).foregroundStyle(muted)
-                    Spacer()
-                    if !playback.installing {
-                        Button("Retry") { playback.setupPlayer() }.buttonStyle(Pill())
-                    }
-                }.padding(.horizontal,30).padding(.vertical,12)
-            }
-            if !playback.title.isEmpty {
-                HStack(spacing:14) {
-                    Image(systemName:"waveform").foregroundStyle(amber)
-                    Text(playback.title).bold().lineLimit(1)
-                    Text(playback.status).foregroundStyle(muted)
-                    Spacer()
-                    Text(playback.stats).monospacedDigit().foregroundStyle(muted)
-                    Button("Stop") { playback.stop() }.buttonStyle(Pill())
-                }.padding(.horizontal,28).padding(.vertical,12).background(.white.opacity(0.055))
-            }
         }.frame(minWidth:825,minHeight:620).background(ink.ignoresSafeArea())
+        .disabled(playback.session != nil)
+        .overlay {
+            if let player = playback.session {
+                PlayerView(player:player).id(ObjectIdentifier(player)).ignoresSafeArea()
+            }
+        }
         .sheet(item:$selected) { Details(movie:$0,addons:addons) }
         .sheet(isPresented:$settings) { AddonSettings(store:addons) }
         .alert("Playback",isPresented:Binding(get:{playback.error != nil},set:{if !$0 {playback.error = nil}})) {
             Button("OK") { playback.error = nil }
         } message: { Text(playback.error ?? "") }
-        #if !CAPTURE
-        .onAppear { playback.setupPlayer() }
-        #endif
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in playback.stop() }
         .task(id:"\(refresh)-\(kind)-\(region)") { await discover() }
         .onChange(of:library.saved.map(\.id)) { rerank() }

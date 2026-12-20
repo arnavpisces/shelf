@@ -51,111 +51,240 @@ private final class EngineSession {
 }
 
 @MainActor final class Playback: ObservableObject {
-    @Published var title = ""
-    @Published var status = ""
-    @Published var stats = ""
+    @Published private(set) var session: PlayerSession?
     @Published var error: String?
-    @Published var installMessage: String?
-    @Published var installing = false
-    func setupPlayer() {
-        guard !installing else { return }
-        let process = Process()
-        process.executableURL = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("shelf-engine")
-        process.arguments = ["--setup"]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        installing = true
-        let failure = "Player setup failed. Check your connection and available disk space."
-        process.terminationHandler = { [weak self] result in
-            Task { @MainActor in
-                self?.installMessage = result.terminationStatus == 0 ? nil : failure
-                self?.installing = false
-            }
-        }
-        do {
-            try process.run()
-            Task {
-                try? await Task.sleep(for:.milliseconds(250))
-                if installing { installMessage = "Setting up mpv from GitHub · 49 MB once. Browse while it downloads." }
-            }
-        } catch { installMessage = failure; installing = false }
-    }
     private var active: EngineSession?
     private var prepared: EngineSession?
 
-    // The DHT can bootstrap in the picker. Send the hash only on explicit selection.
+    // Bootstrap routing only. No title or hash leaves Shelf until selection.
     func prepare() {
-        guard prepared == nil, active == nil else { return }
+        guard prepared == nil, session == nil else { return }
         prepared = try? EngineSession(prepare:true)
     }
     func discardPrepared() { prepared = nil }
-    private var last: Entry?
-    private var library: Library?
-    private var generation = 0
 
     func stop() {
-        generation += 1
-        if let last { library?.remember(last) }
-        last = nil
+        session?.close()
+        session = nil
         active?.close()
         active = nil
-        title = ""; status = ""; stats = ""
     }
+
     func start(_ movie: Movie, _ stream: Stream, _ resume: Bool, _ library: Library) {
         stop()
-        self.library = library
         error = nil
-        let token = generation
-        let response: Pipe
         defer { discardPrepared() }
-        let start = resume ? max(0,(library.progress(movie)?.position ?? 0) - 3) : 0
-        var payload: [String: Any] = ["title":movie.playbackTitle,"start":start]
-        if let hash = stream.infoHash {
-            payload["infoHash"] = hash
-            payload["fileIdx"] = stream.fileIdx
-        } else { payload["url"] = stream.url }
-        do {
-            let line = try JSONSerialization.data(withJSONObject:payload) + Data([10])
-            let session: EngineSession
-            if stream.infoHash != nil, let ready = prepared, ready.helper.isRunning {
-                session = ready
-            } else {
-                session = try EngineSession(prepare:false)
-            }
-            active = session
-            response = session.output
-            try session.input.fileHandleForWriting.write(contentsOf:line)
-        } catch {
-            stop(); self.error = "Could not launch the playback helper."; return
+        let player = PlayerSession(movie:movie,library:library,resume:resume)
+        session = player
+        player.finish = { [weak self, weak player] failure in
+            guard let self, let player, player === self.session else { return }
+            self.stop()
+            self.error = failure
         }
-        title = movie.playbackTitle
-        status = stream.infoHash == nil ? "Opening stream…" : "Finding peers…"
-        Task {
+        if let hash = stream.infoHash {
+            player.status = "Finding peers…"
             do {
-                for try await line in response.fileHandleForReading.bytes.lines {
-                    guard generation == token else { return }
+                let engine: EngineSession
+                if let ready = prepared, ready.helper.isRunning { engine = ready }
+                else { engine = try EngineSession(prepare:false) }
+                active = engine
+                var payload: [String:Any] = ["infoHash":hash]
+                payload["fileIdx"] = stream.fileIdx
+                let data = try JSONSerialization.data(withJSONObject:payload) + Data([10])
+                try engine.input.fileHandleForWriting.write(contentsOf:data)
+                listen(engine.output,player)
+            } catch {
+                player.finish("Could not launch the streaming engine.")
+                return
+            }
+        } else {
+            guard let address = stream.url, let url = URL(string:address),
+                  url.scheme?.lowercased() == "https", url.host?.isEmpty == false, url.user == nil, url.password == nil else {
+                player.finish("Unsupported stream URL.")
+                return
+            }
+            player.address = address
+        }
+        // Yield to SwiftUI so the source sheet can dismiss and the player
+        // can be cancelled while the helper is acquiring metadata.
+        Task { [weak self, weak player] in
+            guard let player, self?.session === player else { return }
+            player.start()
+        }
+    }
+
+    private func listen(_ output: Pipe, _ player: PlayerSession) {
+        Task { [weak self, weak player] in
+            do {
+                for try await line in output.fileHandleForReading.bytes.lines {
+                    guard let player, self?.session === player else { return }
                     let parts = line.split(separator:" ")
                     switch parts.first {
-                    case "buffer": status = "Loading video…"
-                    case "stats" where parts.count == 3: stats = "\(parts[1]) peers   ·   \(parts[2]) MiB/s"
-                    case "position" where parts.count == 3:
-                        if let p = Int(parts[1]), let d = Int(parts[2]), d > 0 {
-                            let entry = Entry(movie:movie,position:p,duration:d)
-                            if last == nil || abs(p - (library.progress(movie)?.position ?? 0)) >= 15 {
-                                library.remember(entry)
-                            }
-                            last = entry
-                            status = "Playing in mpv   ·   \(entry.timestamp)"
+                    case "ready" where parts.count == 2:
+                        let address = String(parts[1])
+                        guard let url = URL(string:address), url.scheme == "http",
+                              url.host == "127.0.0.1", url.port != nil, player.address == nil else {
+                            player.finish("Invalid stream address.")
+                            return
                         }
-                    case "error": error = String(line.dropFirst(6))
+                        player.address = address
+                    case "stats" where parts.count == 3: player.stats = "\(parts[1]) peers   ·   \(parts[2]) MiB/s"
+                    case "error": player.finish(String(line.dropFirst(6))); return
                     default: break
                     }
                 }
-            } catch { if generation == token { self.error = "Playback helper disconnected." } }
-            if generation == token {
-                if last == nil && error == nil { error = "Playback ended before video started. Try another source." }
-                stop()
+            } catch { /* The engine also closes its pipe on normal cancellation. */ }
+            if let player, self?.session === player { player.finish("Streaming engine disconnected.") }
+        }
+    }
+}
+
+struct PlayerTrack: Identifiable {
+    let id: Int
+    let name: String
+}
+
+@MainActor final class PlayerSession: ObservableObject {
+    let surface = ShelfSurface(frame:NSRect(x:0,y:0,width:640,height:360))
+    let movie: Movie
+    private let library: Library
+    private let startAt: Int
+    private var savedAt = 0
+    private var started = false
+    private var lastUpdate = 0.0
+    private var lastPosition = 0.0
+    private var lastCache = 0.0
+    var finish: (String?) -> Void = { _ in }
+    var address: String? { didSet { loadIfReady() } }
+    @Published var status = "Opening video…"
+    @Published var stats = ""
+    @Published private(set) var paused = false
+    @Published private(set) var position = 0.0
+    @Published private(set) var duration = 0.0
+    @Published private(set) var ranges: [ClosedRange<Double>] = []
+    @Published private(set) var subtitles = [PlayerTrack]()
+    @Published private(set) var audio = [PlayerTrack]()
+    @Published private(set) var chapters = [(String,Double)]()
+    @Published private(set) var sid = 0
+    @Published private(set) var aid = 0
+    @Published private(set) var delay = 0.0
+    @Published private(set) var scale = 1.0
+    @Published private(set) var color = "#FFFFFF"
+    @Published private(set) var autoSync = true
+    @Published private(set) var sync = "Listening"
+    @Published private(set) var speed = 1.0
+    @Published private(set) var volume = 100.0
+    @Published private(set) var muted = false
+    private(set) var decoder = ""
+    private(set) var firstFrame: TimeInterval?
+    private(set) var restart: TimeInterval?
+
+    init(movie: Movie, library: Library, resume: Bool) {
+        self.movie = movie
+        self.library = library
+        startAt = resume ? max(0,(library.progress(movie)?.position ?? 0) - 3) : 0
+    }
+
+    func start() {
+        surface.event = { [weak self] name, value in self?.receive(name,value) }
+        guard surface.start() else { finish("Could not initialize video playback."); return }
+        started = true
+        loadIfReady()
+    }
+
+    private func loadIfReady() {
+        guard started, let address else { return }
+        status = "Opening video…"
+        surface.send(["loadfile",address,"replace","-1","start=\(startAt)"])
+    }
+
+    func close() {
+        if started { save() }
+        started = false
+        finish = { _ in }
+        surface.stop()
+    }
+
+    private func save() {
+        guard duration > 0, lastPosition > 0 else { return }
+        savedAt = Int(lastPosition)
+        library.remember(Entry(movie:movie,position:savedAt,duration:Int(duration)))
+    }
+
+    func togglePause() { surface.send(["cycle","pause"]) }
+    func seek(_ value: Double, relative: Bool = false) {
+        surface.send(["seek",String(value),relative ? "relative+exact" : "absolute+exact"])
+    }
+    func set(_ key: String, _ value: String) { surface.send(["set",key,value]) }
+    func setAuto(_ on: Bool) { surface.send(["script-message","shelf-sync",on ? "yes" : "no"]) }
+    func adjustDelay(_ seconds: Double) {
+        setAuto(false)
+        set("sub-delay",String(seconds))
+    }
+    func addSubtitle(_ url: URL) {
+        guard url.isFileURL, ["srt","vtt","ass","ssa","sub","sup"].contains(url.pathExtension.lowercased()) else { return }
+        surface.send(["sub-add",url.path,"select"])
+    }
+
+    private func receive(_ name: String, _ value: Any) {
+        let n = value as? NSNumber
+        let number = n?.doubleValue ?? 0
+        guard number.isFinite, abs(number) < 1e12 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        switch name {
+        case "frame": firstFrame = now
+        case "playing": restart = now; status = ""
+        case "failed": finish("Could not play this video. Try another source.")
+        case "finished":
+            if duration > 0 { lastPosition = duration }
+            finish(nil)
+        case "time-pos" where n != nil:
+            lastPosition = number
+            if now - lastUpdate >= 0.18 || abs(position-number) > 1 || paused {
+                position = number
+                lastUpdate = now
             }
+            if abs(Int(number)-savedAt) >= 15 { save() }
+        case "duration" where number > 0: duration = number
+        case "pause": paused = n?.boolValue ?? false
+        case "paused-for-cache" where restart != nil: status = n?.boolValue == true ? "Buffering…" : ""
+        case "demuxer-cache-state" where now-lastCache >= 0.4:
+            guard let data = value as? [String:Any], let spans = data["seekable-ranges"] as? [[String:Double]] else { return }
+            let next = spans.compactMap { span -> ClosedRange<Double>? in
+                guard let a = span["start"], let b = span["end"], a.isFinite, b.isFinite, a < b else { return nil }
+                return max(0,a)...max(0,b)
+            }
+            if ranges != next { ranges = next }
+            lastCache = now
+        case "track-list":
+            let rows = value as? [[String:Any]] ?? []
+            func tracks(_ kind: String) -> [PlayerTrack] {
+                rows.compactMap { row in
+                    guard row["type"] as? String == kind, let id = row["id"] as? Int else { return nil }
+                    let lang = (row["lang"] as? String).map { Locale.current.localizedString(forLanguageCode:$0) ?? $0 }
+                    let text = [lang,row["title"] as? String].compactMap { $0 }.joined(separator:" · ")
+                    return PlayerTrack(id:id,name:text.isEmpty ? "Track \(id)" : "\(id). \(text.prefix(64))")
+                }
+            }
+            subtitles = tracks("sub")
+            audio = tracks("audio")
+        case "chapter-list":
+            chapters = (value as? [[String:Any]] ?? []).enumerated().compactMap { i,row in
+                guard let time = row["time"] as? Double else { return nil }
+                return (row["title"] as? String ?? "Chapter \(i+1)",time)
+            }
+        case "sid": sid = n?.intValue ?? 0
+        case "aid": aid = n?.intValue ?? 0
+        case "sub-delay": delay = number
+        case "sub-scale": scale = number
+        case "sub-color": color = (value as? String ?? "#FFFFFF").uppercased()
+        case "speed": speed = number
+        case "volume": volume = number
+        case "mute": muted = n?.boolValue ?? false
+        case "hwdec-current": decoder = value as? String ?? ""
+        case "user-data/shelf/sync-status": sync = value as? String ?? "Listening"
+        case "user-data/shelf/auto": autoSync = n?.boolValue ?? true
+        default: break
         }
     }
 }

@@ -1,7 +1,7 @@
 document.documentElement.classList.add("js")
 const descriptions = {
   discover: 'Movie recommendations in Shelf’s Discover view',
-  episodes: 'Season and episode menus with sample sources and quality filters',
+  episodes: 'Season and episode menus with file size, resolution and sorting controls',
   player: 'Playback controls and subtitle settings over the Shelf title card'
 }
 const choices = document.querySelectorAll('[data-view]')

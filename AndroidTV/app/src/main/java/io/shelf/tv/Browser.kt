@@ -17,8 +17,9 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /** A lightweight TV browser. Only visible poster cells hold decoded artwork. */
-internal class Browser(private val a: MainActivity, private val files: () -> Unit,
-    private val link: () -> Unit, private val play: (Uri,String,String,Boolean,String) -> Unit) {
+internal class Browser(private val a: MainActivity, private val history: History, private val files: () -> Unit,
+    private val link: () -> Unit, private val local: (Watch,Boolean) -> Unit,
+    private val play: (Uri,String,Watch,Boolean,String,Boolean) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val pool = Executors.newFixedThreadPool(4)
     private val art = Executors.newFixedThreadPool(3)
@@ -39,6 +40,8 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
     private var tab = 0
     private var query = ""
     private var selected = 0
+    private var historyFocus = 0
+    private var restartVideo: String? = null
     @Volatile private var screen = 0
     private var previous: (() -> Unit)? = null
     private var restore: (() -> Unit)? = null
@@ -53,7 +56,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
     init {
         store.execute {
             val result = runCatching { vault.load() }
-            main.post { providers = result.getOrDefault(emptyList()); locked = result.isFailure }
+            main.post { if(!fixture) { providers = result.getOrDefault(emptyList()); locked = result.isFailure } }
         }
     }
     private fun d(n:Int) = (n*a.resources.displayMetrics.density).roundToInt()
@@ -140,8 +143,12 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
     private fun keyboardOff(v: View) {
         a.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken,0)
     }
+    private fun savedFilms() = saved.all.filterKeys { it.startsWith("tt") }.values.filterIsInstance<String>().mapNotNull {
+        runCatching { val m=org.json.JSONObject(it);Catalog.film(m,m.getString("type")) }.getOrNull()
+    }
+    private var checkedBookmarks = false
     fun home() {
-        fixture=false;fixturePort=0
+        restartVideo=null
         val col=render(if(tab!=0) ({ tab=0;selected=0;home() }) else null)
         val nav=stack(true).apply { gravity=Gravity.CENTER_VERTICAL }
         nav.addView(text("Shelf",38).apply { typeface=font },lp(0,-2,1f))
@@ -163,12 +170,16 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
             }
         }
         if(tab==3) {
-            val list = saved.all.filterKeys { it.startsWith("tt") }.values.filterIsInstance<String>().mapNotNull {
-                runCatching { val m=org.json.JSONObject(it);Catalog.film(m,m.getString("type")) }.getOrNull()
-            }
+            val list = savedFilms()
             grid(col,list,"Save a movie or show to see it here.")
             return
         }
+        val showHistory = tab==0 || tab==1
+        if(showHistory && !fixture && !checkedBookmarks) {
+            checkedBookmarks=true
+            history.recover(savedFilms()) { saved.getString("ep-"+it.id,null) }
+        }
+        if (showHistory && history.items.isNotEmpty()) recentlyWatched(col,nav)
         val note=text(if(tab==2) "Searching for “$query”…" else "Loading ${tabs[tab].lowercase()}…",18,gray)
         col.addView(note,lp().apply { topMargin=d(24) })
         val kinds=when(tab) { 0 -> listOf("movie"); 1 -> listOf("series"); else -> listOf("movie","series") }
@@ -180,6 +191,11 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
             val lists=kinds.map { catalogs[it to term].orEmpty() }
             val results=(0 until lists.maxOf { it.size }).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
             col.removeView(note)
+            if(showHistory && !fixture) {
+                val hadHistory=history.items.isNotEmpty()
+                history.recover(results) { saved.getString("ep-"+it.id,null) }
+                if(!hadHistory && history.items.isNotEmpty()) recentlyWatched(col,nav)
+            }
             grid(col,results,if(failed) "Can’t load the catalog. Check your connection and select the tab to retry." else "No titles found. Try another search.")
         }
         kinds.forEach { kind ->
@@ -190,6 +206,133 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
             }
         }
     }
+    private fun recentlyWatched(col: LinearLayout, nav: LinearLayout) {
+        val active = nav.getChildAt(tab+1)
+        active.id = View.generateViewId()
+        val heading = stack(true).apply { gravity=Gravity.CENTER_VERTICAL }
+        heading.addView(text("Recently Watched",18).apply { typeface=Typeface.DEFAULT_BOLD },lp(0,-2,1f))
+        val hint = text("Hold OK for options",13,gray)
+        heading.addView(hint)
+        col.addView(heading,lp(-1,30).apply { topMargin=d(4) })
+        val strip = stack(true)
+        val scroller = HorizontalScrollView(a).apply {
+            isFocusable=false
+            isHorizontalScrollBarEnabled=false
+            addView(strip)
+        }
+        col.addView(scroller,lp(-1,88))
+        val covers = mutableMapOf<Int,ImageView>()
+        fun visibleCovers(center:Int) {
+            val radius = (a.resources.displayMetrics.widthPixels/d(280))+1
+            for ((i,view) in covers) {
+                if(kotlin.math.abs(i-center)<=radius) {
+                    if(view.tag==null) image(view,history.items[i].film.poster)
+                } else if(view.tag!=null) {
+                    view.tag=null
+                    view.setImageBitmap(null)
+                }
+            }
+        }
+        history.items.forEachIndexed { index, entry ->
+            val card = stack(true).apply {
+                id=View.generateViewId()
+                nextFocusUpId=active.id
+                isFocusable=true
+                gravity=Gravity.CENTER_VERTICAL
+                background=box(surface)
+                setPadding(d(9),0,d(11),0)
+            }
+            val art=ImageView(a).apply {
+                scaleType=ImageView.ScaleType.CENTER_CROP
+                background=box(ink);clipToOutline=true
+            }
+            if(entry.film.poster.isNotBlank()) {
+                card.addView(art,lp(46,69).apply {marginEnd=d(10)})
+                covers[index]=art
+            }
+            val info=stack()
+            info.addView(text(entry.film.name,16).apply {typeface=Typeface.DEFAULT_BOLD})
+            val tag=entry.episode?.let { "S"+it.season+" E"+it.number+"   ·   " }.orEmpty()
+            info.addView(text(tag+entry.time,13,gray),lp().apply {topMargin=d(3)})
+            if(entry.duration>0) {
+                val bar=ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal).apply {
+                    max=1000
+                    progress=if(entry.finished) 1000 else (entry.position*1000/entry.duration).toInt()
+                    progressTintList=android.content.res.ColorStateList.valueOf(amber)
+                }
+                info.addView(bar,lp(-1,8).apply {topMargin=d(2)})
+            }
+            val action="▶  "+entry.action+if(entry.peer) "    ·    P2P" else ""
+            info.addView(text(action,14,amber).apply {typeface=Typeface.DEFAULT_BOLD},lp().apply {topMargin=d(2)})
+            card.addView(info,lp(0,-2,1f))
+            card.contentDescription=listOf(entry.film.name,tag+entry.time,action).joinToString(", ")
+            card.setOnFocusChangeListener { _,focused ->
+                card.background=box(if(focused) accent else surface,focused)
+                if(focused) {
+                    active.nextFocusDownId=card.id
+                    historyFocus=index
+                    visibleCovers(index)
+                }
+            }
+            card.setOnClickListener { resumeEntry(entry,entry.finished) }
+            card.setOnLongClickListener { recentOptions(entry);true }
+            strip.addView(card,lp(270,86).apply {marginEnd=d(10)})
+        }
+        val focus=strip.getChildAt(historyFocus.coerceIn(0,strip.childCount-1))
+        visibleCovers(historyFocus)
+        active.nextFocusDownId=focus.id
+        if(active.hasFocus()) focus.requestFocus()
+        if(fixture) {
+            check(History(a).items.first().video==history.items.first().video)
+            android.util.Log.i("ShelfTest","recent ready")
+        }
+    }
+
+    private fun recentOptions(item: Watch) {
+        val col=split(item.film,false,::home)
+        col.addView(text(item.film.name,26))
+        col.addView(text(item.time,16,gray),lp().apply {bottomMargin=d(16)})
+        fun option(title:String, run:()->Unit) = button(title,action=run).also {
+            col.addView(it,lp(300,43).apply {bottomMargin=d(8)})
+        }
+        val primary=option(item.action) { resumeEntry(item,item.finished) }
+        if(!item.finished) option("Start over") { resumeEntry(item,true) }
+        if(!item.local) option("Choose source") { sources(item.film,item.episode) }
+        option("Remove from Recently Watched") { history.remove(item);home() }
+        primary.requestFocus()
+    }
+
+    private fun resumeEntry(item: Watch, restart: Boolean) {
+        if(item.local) { local(item,restart);return }
+        val f=item.film
+        val e=item.episode
+        restartVideo=if(restart) item.video else null
+        val col=split(f,false,::home)
+        col.addView(text(if(restart) "Opening video…" else "Resuming…",22))
+        val other=button("Choose source") { sources(f,e) }
+        col.addView(other,lp(220,42).apply {topMargin=d(16)})
+        other.requestFocus()
+        val token=screen
+        fun lookup() {
+            if(!alive || screen!=token || stopped) return
+            if(providers==null) { main.postDelayed({ lookup() },60);return }
+            val addon=providers.orEmpty().find { digest(it.url)==item.provider && it.accepts(f.kind,item.video) }
+            if(addon==null || item.choice.isEmpty()) { sources(f,e);return }
+            fetch({ Catalog.options(addon,f.kind,item.video).find { digest(it.identity)==item.choice } }) { result ->
+                if(stopped) return@fetch
+                val exact=result.getOrNull()
+                if(exact==null) {
+                    Toast.makeText(a,"Choose another source to continue",Toast.LENGTH_SHORT).show()
+                    sources(f,e)
+                } else {
+                    restore={ home() }
+                    start(exact,f,e)
+                }
+            }
+        }
+        lookup()
+    }
+
     private fun search() {
         val col=render(::home)
         col.addView(text("Search movies and TV shows",42).apply {typeface=font},lp().apply {topMargin=d(80)})
@@ -207,6 +350,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
     }
     private fun grid(col:LinearLayout,films:List<Film>,empty:String) {
         if(films.isEmpty()) { col.addView(text(empty,16,gray,2),lp().apply { topMargin=d(40) });return }
+        val compact = (tab==0 || tab==1) && history.items.isNotEmpty()
         val banner=FrameLayout(a).apply { background=box(ink);clipToOutline=true }
         val art=ImageView(a).apply { scaleType=ImageView.ScaleType.CENTER_CROP }
         banner.addView(art,FrameLayout.LayoutParams(d(495),-1,Gravity.END))
@@ -218,13 +362,13 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
         val info=stack().apply { gravity=Gravity.CENTER_VERTICAL;setPadding(d(18),0,0,0) }
         info.addView(title)
         info.addView(facts,lp().apply {topMargin=d(5)})
-        info.addView(plot,lp().apply {topMargin=d(9)})
+        if(!compact) info.addView(plot,lp().apply {topMargin=d(9)})
         banner.addView(info,FrameLayout.LayoutParams(d(485),-1))
-        col.addView(banner,lp(-1,156).apply {topMargin=d(10);bottomMargin=d(16)})
+        col.addView(banner,lp(-1,if(compact) 85 else 156).apply {topMargin=d(10);bottomMargin=d(12)})
         val active=(col.getChildAt(0) as ViewGroup).getChildAt(tab+1)
-        active.id=View.generateViewId()
+        if(!compact) active.id=View.generateViewId()
         val grid=GridView(a).apply {
-            nextFocusUpId=active.id
+            if(!compact) nextFocusUpId=active.id
             numColumns=6; horizontalSpacing=d(12);verticalSpacing=d(12)
             selector=box(0x00000000,true); isDrawSelectorOnTop=true
             isVerticalScrollBarEnabled=false
@@ -264,7 +408,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
         col.addView(grid,lp(-1,0,1f))
         highlight(focus)
         grid.setSelection(focus)
-        if (active.hasFocus()) grid.requestFocus()
+        if (!compact && active.hasFocus()) grid.requestFocus()
     }
 
     private fun providerPage(col:LinearLayout) {
@@ -369,7 +513,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
         left.addView(text(f.facts,14,amber,2),lp().apply { topMargin=d(6) })
         if(showInfo && f.plot.isNotEmpty()) left.addView(text(f.plot,15,gray,5),lp().apply { topMargin=d(10) })
         if(showInfo) left.addView(text(f.cast,14,Color.WHITE,2),lp().apply {topMargin=d(8)})
-        left.addView(saveButton(f),lp(-2,38).apply {topMargin=d(12)})
+        if(f.kind!="file") left.addView(saveButton(f),lp(-2,38).apply {topMargin=d(12)})
         row.addView(left,lp(300,-1).apply {marginEnd=d(32)})
         val right=stack()
         row.addView(right,lp(0,-1,1f))
@@ -444,7 +588,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
 
     private fun sources(f:Film,e:Episode?) {
         val video=f.video(e)
-        val col=split(f) { if(e==null) filmPage(f) else episodes(f,e) }
+        val col=split(f) { if(e==null) filmPage(f) else if(f.episodes.size<=1) home() else episodes(f,e) }
         val enabled=providers.orEmpty().filter { it.accepts(f.kind,video) }
         if(enabled.isEmpty()) {
             col.addView(text("Connect a stream provider",28))
@@ -484,7 +628,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
         }
     }
     private fun results(f:Film,e:Episode?,all:List<Option>,failed:Int,small:Boolean=false,quality:String="",index:Int=0,limit:Int=0) {
-        val col=split(f) { if(e==null) filmPage(f) else episodes(f,e) }
+        val col=split(f) { if(e==null) filmPage(f) else if(f.episodes.size<=1) home() else episodes(f,e) }
         val title=if(e==null) f.name else "${f.name}   S${e.season} E${e.number}   ·   ${e.title}"
         val choices=all.filter { (quality.isBlank() || it.quality==quality) &&
                 (limit==0 || it.gb>0 && it.gb<=limit) }
@@ -522,7 +666,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
         },index) { i ->
             restore={ results(f,e,all,failed,small,quality,i,limit) }
             if(e!=null && !fixture) saved.edit().putString("ep-"+f.id,f.video(e)).apply()
-            start(choices[i],title,f.video(e))
+            start(choices[i],f,e)
         }
     }
 
@@ -540,22 +684,32 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
             require(addon.accepts(f.kind,f.video(e)))
             val sources=Catalog.options(addon,f.kind,f.video(e)).filter {it.link.isEmpty()}
             require(sources.size==1 && sources.first().index==1)
-            Triple(f,e,sources)
+            Triple(f,addon,sources)
         }) { result ->
-            result.onSuccess { (f,e,options) ->
+            result.onSuccess { (f,addon,options) ->
+                val e=f.episodes.first()
+                providers=listOf(addon)
+                catalogs["movie" to ""]=listOf(f)
+                tab=0
                 fixture=true
                 fixturePort=port
+                restartVideo=f.video(e)
                 results(f,e,options,0)
                 android.util.Log.i("ShelfTest","fixture ready")
             }.onFailure { note.text="Test source failed" }
         }
     }
     private var fixturePort=0
-    private fun start(opt:Option,title:String,video:String) {
+    private fun start(opt:Option,f:Film,e:Episode?) {
         if(stopped) return
+        val title=if(e==null) f.name else f.name+"   S"+e.season+" E"+e.number+"   ·   "+e.title
+        val item=Watch(f.copy(episodes=listOfNotNull(e)),e,opt.providerKey,digest(opt.identity),opt.link.isEmpty())
+        val restart=restartVideo==item.video
+        restartVideo=null
+        historyFocus=0
         screen++
         cache.evictAll()
-        if(opt.link.isNotBlank()) { play(Uri.parse(opt.link),title,video,false,opt.title);return }
+        if(opt.link.isNotBlank()) { play(Uri.parse(opt.link),title,item,false,opt.title,restart);return }
         val col=render(::returnToList)
         col.gravity=Gravity.CENTER
         col.addView(text(title,34).apply {typeface=font;gravity=Gravity.CENTER})
@@ -575,7 +729,7 @@ internal class Browser(private val a: MainActivity, private val files: () -> Uni
             when {
                 state.startsWith("ready ") -> {
                     waiting=false
-                    play(Uri.parse(state.removePrefix("ready ")),title,video,fixture,opt.title)
+                    play(Uri.parse(state.removePrefix("ready ")),title,item,fixture,opt.title,restart)
                 }
                 state.startsWith("error ") -> fail(state.removePrefix("error "))
                 else -> {

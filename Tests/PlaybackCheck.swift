@@ -4,7 +4,7 @@ import SwiftUI
     static var now: Double { ProcessInfo.processInfo.systemUptime }
     static let sample = Movie(id:"local",name:"Shelf",releaseInfo:nil,runtime:nil,imdbRating:nil,
         description:nil,poster:nil,background:nil,genres:nil)
-    static let stream = Stream(name:nil,title:nil,description:nil,infoHash:String(repeating:"0",count:40),url:nil,fileIdx:1)
+    static let stream = Stream(name:nil,title:nil,description:nil,infoHash:String(repeating:"0",count:40),url:nil,fileIdx:1,addonID:UUID())
     static let playback = Playback(), library = Library()
     static let window = NSWindow(contentRect:NSRect(x:40,y:130,width:960,height:540),
         styleMask:[.titled,.resizable,.closable,.fullSizeContentView],backing:.buffered,defer:false)
@@ -159,13 +159,29 @@ import SwiftUI
         try await wait("unpause") { p.position > 7 }
         playback.stop()
         guard let recent = library.progress(sample), recent.position >= 7 else { throw Failure("Missing history") }
-        playback.start(sample,stream,true,library)
+        let restored = Library()
+        guard let previous = restored.progress(sample), previous.source?.matches(stream) == true else {
+            throw Failure("Resume source did not survive reload")
+        }
+        var other = stream
+        other.addonID = UUID()
+        precondition(previous.source?.matches(other) == false)
+        let alternate = Stream(name:nil,title:nil,description:nil,infoHash:stream.infoHash,url:nil,fileIdx:2,addonID:stream.addonID)
+        precondition(previous.source?.matches(alternate) == false)
+        let link = Stream(name:nil,title:nil,description:nil,infoHash:nil,url:"https://example.org/private",fileIdx:nil,addonID:stream.addonID)
+        let encoded = try JSONEncoder().encode(ResumeSource(link))
+        precondition(!String(decoding:encoded,as:UTF8.self).contains("private"))
+        var old = try JSONSerialization.jsonObject(with:JSONEncoder().encode(previous)) as! [String:Any]
+        old.removeValue(forKey:"source")
+        let legacy = try JSONDecoder().decode(Entry.self,from:JSONSerialization.data(withJSONObject:old))
+        precondition(legacy.position == previous.position && legacy.source == nil)
+        playback.start(sample,stream,true,restored)
         guard let second = playback.session else { throw Failure("No resumed session") }
         show(second)
         try await wait("resume") { second.position >= Double(recent.position - 3) && second.restart != nil }
         second.seek(13)
         try await wait("EOF") { playback.session == nil }
-        guard library.progress(sample) == nil, playback.error == nil else { throw Failure("Unexpected EOF state") }
+        guard restored.progress(sample) == nil, restored.recent.first?.finished == true, playback.error == nil else { throw Failure("Unexpected EOF state") }
         playback.start(sample,stream,false,library)
         playback.stop()
         try await Task.sleep(for:.milliseconds(300))

@@ -18,7 +18,6 @@ import android.widget.*
 import androidx.media3.common.C
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.SubtitleView
-import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -30,9 +29,11 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("progress", MODE_PRIVATE) }
     private val font by lazy { resources.getFont(R.font.instrument) }
     private val debug get() = BuildConfig.BUILD_TYPE != "release"
+    private val history by lazy { History(this) }
+    private var watching: Watch? = null
     private val browser by lazy {
-        Browser(this,::browse,::enterLink) { uri,title,id,probe,release ->
-            load(uri,title,probe,id,if(probe) null else CaptionSource(id,release)) }
+        Browser(this,history,::browse,::enterLink,::localVideo) { uri,title,item,probe,release,restart ->
+            load(uri,title,probe,item.video,if(probe) null else CaptionSource(item.video,release),item,restart) }
     }
     private var session: Playback? = null
     private var source: Uri? = null
@@ -156,6 +157,14 @@ class MainActivity : Activity() {
     private val videoPermission get() = if (Build.VERSION.SDK_INT >= 33)
         Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
 
+    private fun localVideo(item:Watch, restart:Boolean) {
+        if (checkSelfPermission(videoPermission) != PackageManager.PERMISSION_GRANTED) {
+            browse()
+            return
+        }
+        load(Uri.parse(item.video),item.film.name,item=item,restart=restart)
+    }
+
     private fun browse() {
         if (checkSelfPermission(videoPermission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(videoPermission), 7)
@@ -192,7 +201,8 @@ class MainActivity : Activity() {
                     list.adapter = ArrayAdapter(this,android.R.layout.simple_list_item_1,videos.map { it.first })
                     list.setOnItemClickListener { _,_,i,_ ->
                         fromLibrary = true
-                        load(videos[i].second, videos[i].first)
+                        val (title,uri) = videos[i]
+                        localVideo(Watch(Film(uri.toString(),"file",title,"","","Local video","","",emptyList()),null),false)
                     }
                     list.requestFocus()
                 }
@@ -235,14 +245,14 @@ class MainActivity : Activity() {
         input.requestFocus()
     }
 
-    private fun load(uri: Uri, title: String, probe: Boolean = false, identity: String = uri.toString(), subtitles: CaptionSource? = null) {
+    private fun load(uri: Uri, title: String, probe: Boolean = false, identity: String = uri.toString(), subtitles: CaptionSource? = null, item: Watch? = null, restart: Boolean = false) {
+        watching = item
         captionSource = subtitles
         source = uri
         sourceTitle = title
         test = probe
-        key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        lastPosition = if (test) 0 else prefs.getLong(key,0L)
+        key = digest(identity)
+        lastPosition = if (restart || test && item == null) 0 else prefs.getLong(key,0L)
         resume = true
         startPlayer()
     }
@@ -296,7 +306,9 @@ class MainActivity : Activity() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }, {
                 lastPosition = 0
-                if (!test) prefs.edit().remove(key).apply()
+                if (!test || watching != null) prefs.edit().remove(key).apply()
+                val duration = session?.duration ?: 0L
+                watching?.let { history.record(it,duration,duration) }
                 leave(false)
             })
         session = player
@@ -318,11 +330,13 @@ class MainActivity : Activity() {
     private fun save() {
         val p = session ?: return
         lastSave = elapsed()
-        if (p.duration <= 0 || !p.seekable) return
+        if (!p.rendered || p.duration <= 0 || !p.seekable) return
         lastPosition = p.beforeSeek ?: p.position
-        if (test) return
+        if (test && watching == null) return
+        watching?.let { history.record(it,lastPosition,p.duration) }
         val edit = prefs.edit()
-        if (lastPosition > 5000 && lastPosition < p.duration - 5000) edit.putLong(key,lastPosition)
+        val complete = if (watching != null) lastPosition >= p.duration * 0.97 else lastPosition >= p.duration - 5000
+        if (lastPosition >= 5000 && !complete) edit.putLong(key,lastPosition)
         else edit.remove(key)
         edit.apply()
     }

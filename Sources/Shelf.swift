@@ -33,6 +33,9 @@ struct Home: View {
     @State private var loading = false
     @State private var error: String?
     @State private var selected: Movie?
+    @State private var resuming: String?
+    @State private var restartID: String?
+    @State private var resumeTask: Task<Void,Never>?
     @State private var settings = false
     @AppStorage("setup.dismissed") private var dismissedSetup = false
     #if CAPTURE
@@ -161,6 +164,57 @@ struct Home: View {
                 .buttonStyle(.plain).help("Manage add-ons and subtitles").keyboardShortcut(",",modifiers:.command)
         }.padding(.horizontal,30).padding(.top,6).padding(.bottom,18)
     }
+    private func cancelResume() {
+        resumeTask?.cancel()
+        resumeTask = nil
+        resuming = nil
+    }
+    private func playRecent(_ entry: Entry, fromStart: Bool) {
+        cancelResume()
+        let movie = entry.movie
+        guard let source = entry.source,
+              let provider = addons.items.first(where:{ $0.id == source.provider && $0.accepts(movie.kind,movie.streamID) }) else {
+            restartID = fromStart ? movie.streamID : nil
+            selected = movie
+            return
+        }
+        resuming = entry.id
+        resumeTask = Task {
+            let rows = try? await AddonAPI.streams(movie.streamID,kind:movie.kind,addon:provider)
+            guard !Task.isCancelled else { return }
+            resuming = nil
+            resumeTask = nil
+            guard playback.session == nil, selected == nil, !settings,
+                  library.recent.contains(where:{ $0.movie.streamID == movie.streamID }) else { return }
+            if let match = rows?.first(where:source.matches), addons.items.contains(provider) {
+                playback.start(movie,match,!fromStart,library)
+            } else {
+                restartID = fromStart ? movie.streamID : nil
+                selected = movie
+            }
+        }
+    }
+
+    private var recentRow: some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("Recently Watched").font(.system(size:21,weight:.bold))
+            ScrollView(.horizontal,showsIndicators:false) {
+                LazyHStack(spacing:14) {
+                    ForEach(library.recent) { entry in
+                        RecentCard(entry:entry,busy:resuming == entry.id,
+                            play:{ start in playRecent(entry,fromStart:start) },
+                            cancel:cancelResume,
+                            details:{ cancelResume(); selected = entry.movie },
+                            remove:{
+                                cancelResume()
+                                library.recent.removeAll { $0.id == entry.id }
+                            })
+                    }
+                }
+            }.frame(height:116)
+        }
+    }
+
     func shelf(_ title: String, _ items: [Movie]) -> some View {
         VStack(alignment:.leading,spacing:16) {
             Text(title).font(.system(size:21,weight:.bold))
@@ -180,7 +234,7 @@ struct Home: View {
     }
     @ViewBuilder var page: some View {
         if saved && search.isEmpty {
-            let recent = library.recent.map(\.movie).filter { $0.kind == kind }
+            let recent = library.recent.filter { !$0.finished }.map(\.movie).filter { $0.kind == kind }
             let bookmarks = library.saved.filter { $0.kind == kind }
             if !recent.isEmpty { shelf("Continue watching",recent) }
             if !bookmarks.isEmpty { shelf("Saved \(section)",bookmarks) }
@@ -191,6 +245,7 @@ struct Home: View {
             else if results.isEmpty { empty("No \(section.lowercased()) found. Try an IMDb ID.","magnifyingglass") }
             else { shelf("Results for “\(search)”",results) }
         } else {
+            if !library.recent.isEmpty { recentRow }
             let picks = ranking.mix(weight)
             if let feature = picks.first {
                 Feature(movie:feature) { selected = feature }
@@ -245,13 +300,19 @@ struct Home: View {
                 PlayerView(player:player,providers:addons.items).id(ObjectIdentifier(player)).ignoresSafeArea()
             }
         }
-        .sheet(item:$selected) { Details(movie:$0,addons:addons) }
+        .sheet(item:$selected,onDismiss:{ restartID = nil }) { Details(movie:$0,addons:addons,restartID:restartID) }
         .sheet(isPresented:$settings) { AddonSettings(store:addons) }
         .alert("Playback",isPresented:Binding(get:{playback.error != nil},set:{if !$0 {playback.error = nil}})) {
             Button("OK") { playback.error = nil }
         } message: { Text(playback.error ?? "") }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in playback.stop() }
         .task(id:"\(refresh)-\(kind)-\(region)") { await discover() }
+        .onChange(of:search) { cancelResume() }
+        .onChange(of:saved) { cancelResume() }
+        .onChange(of:kind) { cancelResume() }
+        .onChange(of:settings) { cancelResume() }
+        .onChange(of:selected) { cancelResume() }
+        .onDisappear { cancelResume() }
         .onChange(of:library.saved.map(\.id)) { rerank() }
         .onChange(of:library.recent.map(\.id)) { rerank() }
         .task(id:"\(refresh):\(kind):\(search)") {

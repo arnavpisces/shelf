@@ -1,8 +1,37 @@
 import SwiftUI
+import CryptoKit
+
+// Re-resolve the original choice through the same installed provider on explicit Resume.
+// Never persist a provider link, signed media URL or raw peer identifier in history.
+struct ResumeSource: Codable {
+    let provider: UUID
+    let fingerprint: Data
+    let peer: Bool
+
+    init?(_ stream: Stream) {
+        guard let id = stream.addonID, let key = Self.key(stream) else { return nil }
+        provider = id
+        fingerprint = key
+        peer = stream.infoHash != nil
+    }
+
+    private static func key(_ stream: Stream) -> Data? {
+        let identity = stream.infoHash.map { "p2p:\($0.lowercased()):\(stream.fileIdx ?? -1)" }
+            ?? stream.url.map { "url:" + $0 }
+        return identity.map { Data(SHA256.hash(data:Data($0.utf8))) }
+    }
+
+    func matches(_ stream: Stream) -> Bool {
+        provider == stream.addonID && Self.key(stream) == fingerprint
+    }
+}
 
 struct Entry: Codable, Identifiable {
     var movie: Movie
     var position, duration: Int
+    var source: ResumeSource?
+    var finished: Bool { fraction >= 0.97 }
+    var remaining: String { "\(max(1,(duration-position+59)/60)) min left" }
     var id: String { movie.id }
     var fraction: Double { Double(position) / Double(max(duration,1)) }
     var timestamp: String { String(format: "%d:%02d:%02d",position/3600,position/60%60,position%60) }
@@ -30,7 +59,7 @@ struct Entry: Codable, Identifiable {
         if contains(movie) { saved.removeAll { $0.id == movie.id } }
         else { saved.insert(movie.seriesRoot,at:0) }
     }
-    func progress(_ movie: Movie) -> Entry? { recent.first { $0.id == movie.id && (movie.episode == nil || $0.movie.streamID == movie.streamID) } }
+    func progress(_ movie: Movie) -> Entry? { recent.first { !$0.finished && $0.id == movie.id && (movie.episode == nil || $0.movie.streamID == movie.streamID) } }
     func remember(_ entry: Entry) {
         guard entry.position >= 5 else { return }
         if entry.movie.kind == "series", entry.movie.episode != nil, entry.fraction >= 0.97,
@@ -38,7 +67,7 @@ struct Entry: Codable, Identifiable {
             watchedEpisodes.append(entry.movie.streamID)
         }
         var next = recent.filter { $0.id != entry.id }
-        if entry.fraction < 0.97 { next.insert(entry,at:0) }
+        next.insert(entry,at:0)
         recent = Array(next.prefix(40))
     }
 }
@@ -81,7 +110,7 @@ private final class EngineSession {
         stop()
         error = nil
         defer { discardPrepared() }
-        let player = PlayerSession(movie:movie,library:library,resume:resume,release:stream.label)
+        let player = PlayerSession(movie:movie,library:library,resume:resume,release:stream.label,source:ResumeSource(stream))
         session = player
         player.finish = { [weak self, weak player] failure in
             guard let self, let player, player === self.session else { return }
@@ -156,6 +185,7 @@ struct PlayerTrack: Identifiable {
     let movie: Movie
     private let library: Library
     private let startAt: Int
+    private let resumeSource: ResumeSource?
     private var savedAt = 0
     private var started = false
     private var lastUpdate = 0.0
@@ -199,7 +229,8 @@ struct PlayerTrack: Identifiable {
     private(set) var hasSubtitleText = false
     #endif
 
-    init(movie: Movie, library: Library, resume: Bool, release: String = "") {
+    init(movie: Movie, library: Library, resume: Bool, release: String = "", source: ResumeSource? = nil) {
+        resumeSource = source
         self.release = release
         self.movie = movie
         self.library = library
@@ -230,7 +261,7 @@ struct PlayerTrack: Identifiable {
     private func save() {
         guard duration > 0, lastPosition > 0 else { return }
         savedAt = Int(lastPosition)
-        library.remember(Entry(movie:movie,position:savedAt,duration:Int(duration)))
+        library.remember(Entry(movie:movie,position:savedAt,duration:Int(duration),source:resumeSource))
     }
 
     func togglePause() { surface.send(["cycle","pause"]) }

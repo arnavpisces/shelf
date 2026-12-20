@@ -192,3 +192,67 @@ struct DetailMenu<Selection: Equatable>: View {
             }.onHover { hover = $0 }.help("\(title) · \(value)")
     }
 }
+
+struct RecentCard: View {
+    let entry: Entry
+    let busy: Bool
+    let play: (Bool) -> Void
+    let cancel, details, remove: () -> Void
+    @State private var hovering = false
+
+    private var action: String { entry.finished ? "Play again" : "Resume" }
+    private var label: String {
+        let movie = entry.movie
+        return [movie.episodeTag.isEmpty ? movie.year : movie.episodeTag,
+                entry.finished ? "Watched" : entry.remaining].filter { !$0.isEmpty }.joined(separator:"  ·  ")
+    }
+    @ViewBuilder private var options: some View {
+        Button("Choose source",action:details)
+        if !entry.finished {
+            Button("Start over") { play(true) }
+        }
+        Divider()
+        Button("Remove from Recently Watched",action:remove)
+    }
+
+    var body: some View {
+        HStack(spacing:12) {
+            Button(action:details) {
+                Art(url:entry.movie.poster,size:160).frame(width:64,height:96)
+                    .clipShape(RoundedRectangle(cornerRadius:7))
+            }.help("Show details").accessibilityLabel("Details for " + entry.movie.name)
+            VStack(alignment:.leading,spacing:6) {
+                HStack(spacing:6) {
+                    Button(action:details) {
+                        Text(entry.movie.name).font(.system(size:15,weight:.semibold)).lineLimit(1)
+                    }.help(entry.movie.playbackTitle)
+                    Spacer(minLength:0)
+                    Menu { options } label: {
+                        Image(systemName:"ellipsis").frame(width:22,height:20)
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("More options for " + entry.movie.name)
+                }
+                Text(label).font(.system(size:12,weight:.medium)).foregroundStyle(muted)
+                GeometryReader { geometry in
+                    Capsule().fill(.white.opacity(0.15)).overlay(alignment:.leading) {
+                        Capsule().fill(amber).frame(width:geometry.size.width * (entry.finished ? 1 : min(1,max(0,entry.fraction))))
+                    }
+                }.frame(height:3).padding(.vertical,3)
+                HStack(spacing:8) {
+                    Button {
+                        if busy { cancel() } else { play(entry.finished) }
+                    } label: {
+                        Label(busy ? "Cancel" : action,systemImage:busy ? "xmark" : "play.fill")
+                            .font(.system(size:12,weight:.bold)).foregroundStyle(ink)
+                            .padding(.horizontal,12).frame(height:27).background(amber,in:Capsule())
+                    }.help(busy ? "Cancel lookup" : (entry.source == nil ? "Pick a source to continue" :
+                        action + (entry.finished ? "" : " at " + entry.timestamp) + (entry.source?.peer == true ? " using the same P2P source" : "")))
+                    if busy { ProgressView().controlSize(.small) }
+                    else if entry.source?.peer == true { Text("P2P").font(.caption).foregroundStyle(muted) }
+                }
+            }
+        }.padding(10).padding(.trailing,4).frame(width:292,height:116)
+            .background(.white.opacity(hovering ? 0.11 : 0.065),in:RoundedRectangle(cornerRadius:13))
+            .buttonStyle(.plain).contextMenu { options }.onHover { hovering = $0 }
+    }
+}

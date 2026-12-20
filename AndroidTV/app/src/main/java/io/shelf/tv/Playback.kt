@@ -59,6 +59,7 @@ internal class Playback(
     var beforeSeek: Long? = null
         private set
     private var failedPosition = 0L
+    val rendered get() = firstMs >= 0L
     val playing get() = current?.playWhenReady == true
     val duration get() = current?.duration?.coerceAtLeast(0) ?: 0
     val position get() = if (desired >= 0) desired else current?.currentPosition ?: failedPosition
@@ -123,7 +124,7 @@ internal class Playback(
                 if (desired < 0) beforeSeek = null
                 if (firstMs < 0L) {
                     firstMs = now - began
-                    metric("firstMs=$firstMs video=$videoName audio=$audioName")
+                    metric("firstMs=$firstMs video=$videoName audio=$audioName position=${p.currentPosition}")
                 } else if (seeking > 0L) {
                     metric("seekMs=${now-seeking} position=${p.currentPosition}")
                     seeking = 0

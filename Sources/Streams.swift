@@ -11,6 +11,7 @@ struct Details: View {
     @Environment(\.dismiss) var dismiss
     let movie: Movie
     @ObservedObject var addons: AddonStore
+    var restartID: String? = nil
     @State private var settings = false
     @State private var failures: [String] = []
     @State private var pending = 0
@@ -102,7 +103,7 @@ struct Details: View {
     }
 
     private func fetchStreams() async {
-        loading = true; error = nil; quality = ""; resume = true
+        loading = true; error = nil; quality = ""; resume = target.streamID != restartID
         list = StreamList([]); size = .all; failures = []; pending = 0
         do {
             if movie.kind == "series" && episodes.isEmpty {
@@ -111,7 +112,7 @@ struct Details: View {
                 detail = movie.enriched(with:series.title)
                 let all = series.episodes
                 guard !all.isEmpty else { throw Failure("No released episodes found.") }
-                let previous = library.progress(movie)?.movie
+                let previous = movie.episode == nil ? library.progress(movie)?.movie : movie
                 let initial = all.first { $0.season == previous?.season && $0.index == previous?.episode } ?? all[0]
                 episodes = all
                 season = initial.season!

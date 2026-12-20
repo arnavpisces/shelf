@@ -162,6 +162,7 @@ struct Stream: Codable {
     let name, title, description, infoHash, url: String?
     let fileIdx: Int?
     var addonName: String?
+    var addonID: UUID?
     var label: String { description ?? title ?? "Video" }
     var quality: String { name?.components(separatedBy: .newlines).last ?? "Auto" }
     var releaseName: String {

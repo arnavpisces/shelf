@@ -15,6 +15,19 @@ import SwiftUI
     @MainActor static func save<V:View>(_ content: V, _ size: CGSize, _ name:String) async throws {
         let library = Library()
         guard library.saved.isEmpty, library.recent.isEmpty else { throw Failure("Run in a clean demo bundle.") }
+        defer { library.recent = [] }
+        if let home = content as? Home, home.sampleTitles.count >= 6 {
+            var show = try await API.movie("tt12637874",kind:"series")
+            show.type = "series"
+            show.season = 1
+            show.episode = 4
+            library.recent = [
+                Entry(movie:show,position:1290,duration:3150),
+                Entry(movie:home.sampleTitles[3],position:5100,duration:10140),
+                Entry(movie:home.sampleTitles[1],position:6820,duration:6960),
+                Entry(movie:home.sampleTitles[5],position:2540,duration:10560)
+            ]
+        }
         let frame = NSRect(origin:.zero,size:size)
         let view = NSHostingView(rootView: content.environmentObject(library).environmentObject(Playback()).preferredColorScheme(.dark).frame(width:size.width,height:size.height))
         let window = NSWindow(contentRect:frame,styleMask:[.borderless],backing:.buffered,defer:false)

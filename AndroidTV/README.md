@@ -1,6 +1,6 @@
 # Shelf for Android TV
 
-[Download Shelf TV 0.2.1 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.1/Shelf-TV-0.2.1-armv7.apk) · [Release, checksums and media sources](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.1)
+[Download Shelf TV 0.2.2 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.2/Shelf-TV-0.2.2-armv7.apk) · [Release, checksums and media sources](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.2)
 
 Browse movies and TV shows, search by title or IMDb ID, save favorites and choose a season and episode with the remote. Connect your own stream providers. Shelf plays compatible HTTPS and peer-to-peer sources directly on the TV. No Mac or external player is required.
 
@@ -10,7 +10,7 @@ This preview targets **Android TV 8.0 or later with 32-bit ARM support** (`armea
 
 ## Install from a USB drive
 
-1. Download the APK and its matching `.sha256` file from the release above. Only install a trusted copy. In the download folder run `shasum -a 256 -c Shelf-TV-0.2.1-armv7.apk.sha256` on macOS or `sha256sum -c Shelf-TV-0.2.1-armv7.apk.sha256` on Linux. On Windows compare `Get-FileHash .\\Shelf-TV-0.2.1-armv7.apk` with the checksum. Stop if they differ.
+1. Download the APK and its matching `.sha256` file from the release above. Only install a trusted copy. In the download folder run `shasum -a 256 -c Shelf-TV-0.2.2-armv7.apk.sha256` on macOS or `sha256sum -c Shelf-TV-0.2.2-armv7.apk.sha256` on Linux. On Windows compare `Get-FileHash .\\Shelf-TV-0.2.2-armv7.apk` with the checksum. Stop if they differ.
 2. Copy the APK to a USB drive, plug it into the TV and open it in a trusted file manager that supports APK installation.
 3. If prompted, allow **Install unknown apps** for that file manager alone. Look under **Settings → Apps → Special app access** or **Device Preferences → Security & restrictions → Unknown sources**. Menu names vary. Keep Play Protect enabled. If your device policy or verification requirements block installation, stop.
 4. Choose **Install**, then revoke that file manager’s installation permission. Open **Shelf** from Apps. No storage access is needed to browse the catalog.
@@ -28,7 +28,7 @@ Run these commands from the download folder. Replace SERIAL with the TV identifi
 ```sh
 adb devices -l
 adb -s SERIAL shell getprop ro.product.cpu.abilist
-adb -s SERIAL install -r Shelf-TV-0.2.1-armv7.apk
+adb -s SERIAL install -r Shelf-TV-0.2.2-armv7.apk
 ```
 
 If the TV is unauthorized, approve its prompt and check the list again. After installation disconnect with `adb disconnect IP:CONNECT_PORT` for wireless connections or unplug the cable, then turn debugging off if you enabled it for the install. See [Android’s ADB guide](https://developer.android.com/tools/adb).
@@ -53,6 +53,12 @@ The player uses Media3, hardware video decoding and a built-in FFmpeg audio fall
 | Up | Change subtitle size, choose a track or Off, or change the Auto-load language. |
 | Down | Choose an audio track. |
 | Back | Close a menu or exit playback. |
+
+### Recently Watched
+
+After five seconds of playback, the next visit to Movies or TV shows puts recent titles above recommendations. The row remembers up to 40 titles on this TV, with one card per show. Press **OK** to resume the episode at the saved position or play a finished title again. Hold **OK** for more options, including Start over and Remove. Removing a card also clears its resume point.
+
+For catalog titles Shelf asks the original provider for the same source when you press Resume. P2P titles reconnect to peers only after selection. Pick a source if the original is no longer listed. Older positions can appear when matched to saved titles or catalog results. Videos chosen through Browse videos need the original file available. Shelf keeps pasted links out of the row.
 
 ### Subtitles
 
@@ -93,7 +99,7 @@ python3 tools/seek_test.py --serial "$SERIAL"
 python3 tools/caption_test.py --serial "$SERIAL"
 ```
 
-The peer test serves a generated video from a private loopback peer over two adb reverse tunnels. It exercises a series manifest, metadata, episode lookup, explicit file selection, playback, captions, seeking and Back. Public discovery is disabled in this test. The benchmark package uses its own app ID and storage. Remove it with `adb -s "$SERIAL" uninstall io.shelf.tv.benchmark` after testing.
+The peer test serves a generated video from a private loopback peer over two adb reverse tunnels. It exercises a series manifest, metadata, episode lookup, explicit file selection, playback, captions, seeking, returning to the home screen and resuming the same source from the saved position. Public discovery is disabled in this test. The benchmark package uses its own app ID and storage. Remove it with `adb -s "$SERIAL" uninstall io.shelf.tv.benchmark` after testing.
 
 The seek test injects temporary and persistent damage into an MKV range response. The caption test checks episode matching, embedded preference, size persistence and switching tracks. Append `live` to the caption test command to also check a public movie listing through OpenSubtitles.
 

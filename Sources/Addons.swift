@@ -182,7 +182,10 @@ enum AddonAPI {
         let key = "\(addon.id)/\(kind)/\(video)"
         if !fresh, let hit = await recent.get(key) { return hit }
         var rows = try decode(await data(url,limit:4*1024*1024))
-        for i in rows.indices { rows[i].addonName = addon.name }
+        for i in rows.indices {
+            rows[i].addonName = addon.name
+            rows[i].addonID = addon.id
+        }
         if !rows.isEmpty && rows.allSatisfy({ $0.url == nil }) {
             await recent.put(rows,for:key)
         }

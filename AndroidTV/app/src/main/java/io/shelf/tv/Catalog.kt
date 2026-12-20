@@ -34,7 +34,7 @@ internal data class Film(val id: String, val kind: String, val name: String, val
     fun video(e: Episode?) = if (e == null) id else "$id:${e.season}:${e.number}"
 }
 internal data class Option(val provider: String, val title: String, val link: String, val hash: String,
-    val index: Int, val seeds: Int, val gb: Double, val quality: String) {
+    val index: Int, val seeds: Int, val gb: Double, val quality: String, val providerKey: String = "") {
     val rank get() = (if (link.isNotEmpty()) 1e6 else seeds / sqrt(gb.coerceAtLeast(0.5))) *
         (if (quality == "4K") 0.1 else 1.0)
     val identity get() = link.ifEmpty { "$hash:$index" }
@@ -139,8 +139,9 @@ internal object Catalog {
     fun options(addon: Addon, kind: String, video: String): List<Option> {
         require(Regex("""tt\d{6,12}(:\d+:\d+)?""").matches(video))
         val baseUrl = addon.url.removeSuffix("manifest.json")
+        val providerKey = digest(addon.url)
         return json("${baseUrl}stream/$kind/$video.json").optJSONArray("streams").items()
-            .take(750).mapNotNull { stream(it,addon.name) }
+            .take(750).mapNotNull { stream(it,addon.name)?.copy(providerKey=providerKey) }
     }
     fun stream(s: JSONObject, provider: String): Option? {
         val link = s.str("url")

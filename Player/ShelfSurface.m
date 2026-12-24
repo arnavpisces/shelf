@@ -1,5 +1,7 @@
 #import "ShelfSurface.h"
 #import <OpenGL/gl3.h>
+#import <AVFoundation/AVFoundation.h>
+#include "../Tools/shelf-frame.h"
 #include <dlfcn.h>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
@@ -64,7 +66,27 @@ static NSImage *preview(const mpv_node *result) {
     return image;
 }
 
+// Keep the legacy renderer for software decoding and mpv colour transforms.
+// Its full-size drawable is allocated only if we actually need it.
+@interface ShelfGLView : NSOpenGLView
+@property(nonatomic, copy) void (^drawFrame)(void);
+@end
+@implementation ShelfGLView
+- (void)drawRect:(NSRect)dirty { if (self.drawFrame) self.drawFrame(); }
+@end
+
 @implementation ShelfSurface {
+    ShelfGLView *_gl;
+    AVSampleBufferDisplayLayer *_video;
+    CALayer *_captions;
+    int64_t _revision;
+    BOOL _direct;
+#ifdef SHELF_TEST
+    CVPixelBufferRef _original;
+#endif
+    BOOL _scheduled;
+    BOOL _pendingFirst;
+    CGSize _lastSize;
     mpv_handle *_client;
     mpv_render_context *_renderer;
     NSString *_directory;
@@ -75,11 +97,129 @@ static NSImage *preview(const mpv_node *result) {
     NSOpenGLPixelFormatAttribute attrs[] = { NSOpenGLPFAOpenGLProfile, NSOpenGLProfileVersion3_2Core,
         NSOpenGLPFAAccelerated, NSOpenGLPFADoubleBuffer, NSOpenGLPFAColorSize, 24, 0 };
     NSOpenGLPixelFormat *format = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
-    if ((self = [super initWithFrame:frame pixelFormat:format])) {
-        self.wantsBestResolutionOpenGLSurface = YES;
+    if ((self = [super initWithFrame:frame])) {
+        _gl = [[ShelfGLView alloc] initWithFrame:self.bounds pixelFormat:format];
+        _gl.wantsBestResolutionOpenGLSurface = YES;
+        _gl.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        __weak ShelfSurface *weakSelf = self;
+        _gl.drawFrame = ^{ [weakSelf render]; };
+        self.wantsLayer = YES;
+        self.layer.backgroundColor = NSColor.blackColor.CGColor;
+        self.layer.masksToBounds = YES;
+        // A replacement stock libmpv has no frame callback and uses GL.
+        _direct = dlsym(RTLD_DEFAULT,"mpv_shelf_direct_v1") != NULL;
+#ifdef SHELF_TEST
+        if (getenv("IDLE_GL")) _direct = NO;
+#endif
+        if (!_direct) [self useGL];
     }
     return self;
 }
+
+- (BOOL)isFlipped { return YES; }
+
+- (void)useGL {
+    _direct = NO;
+    [_video.sampleBufferRenderer flush];
+    [_video removeFromSuperlayer];
+    [_captions removeFromSuperlayer];
+    _video = nil;
+    _captions = nil;
+    _gl.frame = self.bounds;
+    [self addSubview:_gl];
+    _gl.needsDisplay = YES;
+}
+
+// libmpv already paced the frame. Retain the original YUV image through a
+// sample buffer so macOS can present it without a window-sized RGB copy.
+static bool display(void *owner, void *pixel, int x, int y, int w, int h) {
+    ShelfSurface *view = (__bridge ShelfSurface *)owner;
+    CVPixelBufferRef image = pixel;
+    OSType format = CVPixelBufferGetPixelFormatType(image);
+    if (!CVPixelBufferGetIOSurface(image) ||
+        (format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange &&
+         format != kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)) return false;
+    if (!view->_video) {
+        view->_video = [AVSampleBufferDisplayLayer layer];
+        view->_video.videoGravity = AVLayerVideoGravityResize;
+        view->_captions = [CALayer layer];
+        [view.layer addSublayer:view->_video];
+        [view.layer addSublayer:view->_captions];
+        view->_revision = -1;
+    }
+    AVSampleBufferVideoRenderer *renderer = view->_video.sampleBufferRenderer;
+    if (renderer.status == AVQueuedSampleBufferRenderingStatusFailed) return false;
+    if (renderer.requiresFlushToResumeDecoding) [renderer flush];
+    CGFloat scale = view.window.backingScaleFactor;
+    view->_video.frame = CGRectMake(x/scale,y/scale,w/scale,h/scale);
+    CMVideoFormatDescriptionRef description = NULL;
+    CMSampleBufferRef sample = NULL;
+    CMSampleTimingInfo timing = {kCMTimeInvalid, kCMTimeZero, kCMTimeInvalid};
+    if (CMVideoFormatDescriptionCreateForImageBuffer(NULL,image,&description)) return false;
+    OSStatus result = CMSampleBufferCreateReadyWithImageBuffer(NULL,image,description,&timing,&sample);
+    CFRelease(description);
+    if (result) return false;
+    CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sample,true);
+    CFDictionarySetValue((CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments,0),
+                         kCMSampleAttachmentKey_DisplayImmediately,kCFBooleanTrue);
+#ifdef SHELF_TEST
+    if (getenv("IDLE_VERIFY")) {
+        CVPixelBufferRelease(view->_original);
+        view->_original = CVPixelBufferRetain(image);
+    }
+#endif
+    [renderer enqueueSampleBuffer:sample];
+    CFRelease(sample);
+    return true;
+}
+
+static bool beginOverlay(void *owner, int64_t revision) {
+    ShelfSurface *view = (__bridge ShelfSurface *)owner;
+    if (view->_revision == revision) return false;
+    view->_revision = revision;
+    view->_captions.frame = view.bounds;
+    view->_captions.sublayers = nil;
+    return true;
+}
+
+// Copy only changed libass/bitmap rectangles. Source rows can be part of
+// a larger atlas and must not be retained across calls to libmpv.
+static void bitmap(void *owner, const void *bgra, int stride, int w, int h,
+                   int left, int top, int dw, int dh) {
+    ShelfSurface *view = (__bridge ShelfSurface *)owner;
+    if (!bgra || w<=0 || h<=0 || w>16384 || h>16384 || stride<4*w || dw<=0 || dh<=0) return;
+    CGColorSpaceRef color = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(NULL,w,h,8,w*4,color,
+        (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(color);
+    if (!ctx) return;
+    uint8_t *dest = CGBitmapContextGetData(ctx);
+    for (int i=0; i<h; ++i)
+        memcpy(dest+(size_t)i*w*4,(const uint8_t *)bgra+(size_t)i*stride,w*4);
+    CGImageRef img = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if (!img) return;
+    CGFloat scale = view.window.backingScaleFactor;
+    CALayer *part = [CALayer layer];
+    part.frame = CGRectMake(left/scale,top/scale,dw/scale,dh/scale);
+    part.contents = (__bridge id)img;
+    CGImageRelease(img);
+    [view->_captions addSublayer:part];
+}
+
+- (void)schedule {
+    if (!_renderer || !self.window || _scheduled) return;
+    if (!_direct) { _gl.needsDisplay = YES; return; }
+    _scheduled = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_scheduled = NO;
+        if (self->_direct && self.window) [self render];
+    });
+}
+
+- (void)viewDidMoveToWindow { [super viewDidMoveToWindow]; [self schedule]; }
+- (void)viewDidChangeBackingProperties { [super viewDidChangeBackingProperties]; [self schedule]; }
+- (void)layout { [super layout]; [self schedule]; }
 
 static void *resolve(void *ctx, const char *name) { return dlsym(RTLD_DEFAULT, name); }
 
@@ -92,7 +232,7 @@ static void awake(void *ptr) {
 static void update(void *ptr) {
     ShelfSurface *view = (__bridge ShelfSurface *)ptr;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (view->_renderer) view.needsDisplay = YES;
+        [view schedule];
     });
 }
 
@@ -127,7 +267,7 @@ static void update(void *ptr) {
     mpv_request_log_messages(_client, "warn");
     mpv_observe_property(_client, 0, "sub-text", MPV_FORMAT_NODE);
 #endif
-    [self.openGLContext makeCurrentContext];
+    [_gl.openGLContext makeCurrentContext];
     mpv_opengl_init_params init = { .get_proc_address = resolve };
     mpv_render_param params[] = {
         {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_OPENGL},
@@ -203,16 +343,23 @@ static void update(void *ptr) {
     }
 }
 
-- (void)drawRect:(NSRect)dirty {
-    if (!_renderer) return;
-    [self.openGLContext makeCurrentContext];
+- (void)render {
+    if (!_renderer || !self.window) return;
+    [_gl.openGLContext makeCurrentContext];
     NSSize size = [self convertRectToBacking:self.bounds].size;
+    if (size.width < 1 || size.height < 1) return;
+    if (!CGSizeEqualToSize(_lastSize,size)) { _lastSize = size; _revision = -1; }
+    struct shelf_frame direct = {
+        .owner=(__bridge void *)self, .width=size.width, .height=size.height,
+        .display=display, .begin_overlay=beginOverlay, .bitmap=bitmap
+    };
     int flip = 1, block = 0;
     mpv_opengl_fbo fbo = {.w=(int)size.width, .h=(int)size.height};
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo.fbo);
+    if (!_direct) glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo.fbo);
     mpv_render_param params[] = {
         {MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {MPV_RENDER_PARAM_FLIP_Y, &flip},
-        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {0}
+        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+        {_direct ? SHELF_FRAME_V1 : 0, &direct}, {0}
     };
     mpv_render_context_update(_renderer);
     mpv_render_frame_info info = {0};
@@ -223,31 +370,92 @@ static void update(void *ptr) {
         mpv_render_param query = {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info};
         mpv_render_context_get_info(_renderer, query);
     }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
     int result = mpv_render_context_render(_renderer, params);
-    [self.openGLContext flushBuffer];
+    BOOL frame = (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) && !(info.flags & MPV_RENDER_FRAME_INFO_REDRAW);
+    if (_direct && !direct.presented && (frame || _shown)) {
+        _pendingFirst = !_shown && frame;
+        [self useGL];
+        [CATransaction commit];
+        return;
+    }
+    if (!_direct) [_gl.openGLContext flushBuffer];
+    [CATransaction commit];
+    frame = frame || _pendingFirst;
+    _pendingFirst = NO;
 #ifdef SHELF_TEST
-    if (result >= 0 && (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) && !(info.flags & MPV_RENDER_FRAME_INFO_REDRAW))
+    if (result >= 0 && frame)
+    {
         _frameTime = NSProcessInfo.processInfo.systemUptime;
+        _frames++;
+        _presentation = _direct ? @"Direct" : @"GL";
+    }
 #endif
-    if (!_shown && result >= 0 && (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) && !(info.flags & MPV_RENDER_FRAME_INFO_REDRAW) && fbo.w && fbo.h) {
+    if (!_shown && result >= 0 && frame && fbo.w && fbo.h) {
         _shown = YES;
         if (self.event) self.event(@"frame", @YES);
     }
 }
 
+#ifdef SHELF_TEST
+- (int64_t)droppedFrames {
+    int64_t count = -1;
+    mpv_get_property(_client,"frame-drop-count",MPV_FORMAT_INT64,&count);
+    return count;
+}
+
+// Compare a settled, paused frame to what the display renderer retained.
+// Exclude row padding and test both luma and interleaved chroma.
+- (BOOL)verifyFrame {
+    CVPixelBufferRef a = _original, b = [_video.sampleBufferRenderer copyDisplayedPixelBuffer];
+    if (!a || !b) { CVPixelBufferRelease(b); return NO; }
+    BOOL equal = CVPixelBufferGetPixelFormatType(a) == CVPixelBufferGetPixelFormatType(b)
+        && CVPixelBufferGetPlaneCount(a) == 2 && CVPixelBufferGetPlaneCount(b) == 2;
+    size_t bytes = CVPixelBufferGetPixelFormatType(a) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ? 2 : 1;
+    BOOL lockA = !CVPixelBufferLockBaseAddress(a,kCVPixelBufferLock_ReadOnly);
+    BOOL lockB = !CVPixelBufferLockBaseAddress(b,kCVPixelBufferLock_ReadOnly);
+    equal = equal && lockA && lockB;
+    for (int plane=0; plane<2 && equal; ++plane) {
+        size_t width = CVPixelBufferGetWidthOfPlane(a,plane);
+        size_t height = CVPixelBufferGetHeightOfPlane(a,plane);
+        equal = width == CVPixelBufferGetWidthOfPlane(b,plane) && height == CVPixelBufferGetHeightOfPlane(b,plane);
+        const uint8_t *src = CVPixelBufferGetBaseAddressOfPlane(a,plane);
+        const uint8_t *dst = CVPixelBufferGetBaseAddressOfPlane(b,plane);
+        for (size_t y=0; y<height && equal; ++y) {
+            equal = !memcmp(src,dst,width*bytes*(plane+1));
+            src += CVPixelBufferGetBytesPerRowOfPlane(a,plane);
+            dst += CVPixelBufferGetBytesPerRowOfPlane(b,plane);
+        }
+    }
+    if (lockA) CVPixelBufferUnlockBaseAddress(a,kCVPixelBufferLock_ReadOnly);
+    if (lockB) CVPixelBufferUnlockBaseAddress(b,kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferRelease(b);
+    return equal;
+}
+#endif
+
 - (void)stop {
+#ifdef SHELF_TEST
+    CVPixelBufferRelease(_original);
+    _original = NULL;
+#endif
     self.event = nil;
     if (!_client) return;
     mpv_set_wakeup_callback(_client, NULL, NULL);
     if (_renderer) {
-        [self.openGLContext makeCurrentContext];
+        [_gl.openGLContext makeCurrentContext];
         mpv_render_context_set_update_callback(_renderer, NULL, NULL);
         mpv_render_context_free(_renderer);
         _renderer = NULL;
         self.hidden = YES;
-        self.layer.contents = nil;
-        [self.openGLContext clearDrawable];
-        [self clearGLContext];
+        [_video.sampleBufferRenderer flush];
+        [_video removeFromSuperlayer];
+        [_captions removeFromSuperlayer];
+        _gl.drawFrame = nil;
+        _gl.layer.contents = nil;
+        [_gl.openGLContext clearDrawable];
+        [_gl clearGLContext];
         [NSOpenGLContext clearCurrentContext];
     }
     mpv_handle *client = _client;

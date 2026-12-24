@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cache="$PWD/.build/media"
-version=$(cat Tools/build-media.sh Tools/media.lock | shasum -a256)
+version=$(cat Tools/build-media.sh Tools/media.lock Tools/direct-render.py Tools/shelf-frame.h Tools/shelf-render.h | shasum -a256)
 if [[ -s "$cache/libmpv.dylib" && -f "$cache/mpv/client.h" && -d "$cache/licenses" && "$(cat "$cache/version" 2>/dev/null)" == "$version" ]]; then exit 0; fi
 work=$(mktemp -d /tmp/shelf-media.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -61,6 +61,7 @@ make -j5
 make install
 )
 (
+python3 "$cache/../../Tools/direct-render.py"
 # Swift clipboard integration is part of the standalone macOS player.
 sed -i '' 's|#if HAVE_COCOA|#if 0|' mpv/player/clipboard/clipboard.c
 sed -i '' 's|.*player/clipboard/clipboard-mac.m.*|                     )|' mpv/meson.build

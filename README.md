@@ -2,7 +2,7 @@
 
 **Find a movie, pick a stream and press play.** A native player for Apple silicon Macs and Android TV with movie and series catalogs, user-installed stream add-ons and local watch history.
 
-[Download Shelf 0.6.7 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.7/Shelf-0.6.7-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
+[Download Shelf 0.6.8 for Mac · 10.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.8/Shelf-0.6.8-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
 
 ## Lawful use only
 
@@ -38,9 +38,9 @@ Catalog and provider requests reveal your IP and the requested title or episode.
 
 ## Install on Mac
 
-Shelf requires an Apple silicon Mac running macOS 15 or later. The **11.1 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
+Shelf requires an Apple silicon Mac running macOS 15 or later. The **10.1 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
 
-1. Download the DMG and checksum from the [0.6.7 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.7). In the download folder, run `shasum -a 256 -c Shelf-0.6.7-arm64.dmg.sha256`.
+1. Download the DMG and checksum from the [0.6.8 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.8). In the download folder, run `shasum -a 256 -c Shelf-0.6.8-arm64.dmg.sha256`.
 2. Open the image and drag Shelf into Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks it, check the source and checksum and review [Apple’s instructions](https://support.apple.com/en-us/102445).
 3. Launch Shelf from Applications. Choose **Connect add-on** or browse the catalog first. Upgrading preserves your library and saved add-ons. Shelf 0.6 leaves any previous standalone player installation in place.
 
@@ -58,7 +58,9 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 
 **Privacy.** Catalog and artwork services see requests and your IP address. With peer-to-peer sources, discovery can expose your IP to other devices. Selecting a source can also reveal the file identifier to peers and trackers. Your watch history and saved titles stay on your Mac.
 
-## Watch on Mac in 0.6.7
+## Watch on Mac in 0.6.8
+
+Shelf now sends compatible hardware-decoded video frames directly to macOS and draws subtitles separately. This reduces memory use during playback while keeping the original resolution and bit depth. HDR, rotated video and other formats that need extra processing still use the existing player renderer. [Playback measurements](BENCHMARKS.md#mac-playback-in-shelf-068)
 
 - Choose **Movies** or **TV Shows**. Search by name or IMDb ID with **⌘F**. Adjust Local–Global, change your region or shuffle. Ranking uses ratings, genre variety, daily rotation, Saved and Continue Watching.
 - Open a title for the synopsis, cast, IMDb link, seasons and episodes. Combine quality and size filters. Each size band includes its lower limit. Sources without a size appear under **All sizes** and **Unknown size**. Choose **Smallest first** or **Largest first** to sort known sizes and leave unknown ones at the end. **Fast start** balances reported seeders and file size and puts direct HTTPS options first. The MiB/s number estimates the average speed a release needs. Hover to see the provider’s full text.
@@ -82,7 +84,7 @@ Shelf 0.6.0 opened a window in **347.5 ms** at the median of six launches on an 
 
 ## Build and test on Mac
 
-Use macOS on Apple silicon, Xcode command line tools, pkg-config and Go with automatic toolchain selection enabled. The Go module pins the toolchain version. The first build uses Python 3 with venv and pip to set up Meson and Ninja, downloads the archives in [media.lock](Tools/media.lock), verifies their SHA-256 digests and builds a cached libmpv dylib under `.build/media`. Subsequent builds reuse it until the recipe or lock file changes. The local playback tests also use the FFmpeg CLI with libx264.
+Use macOS on Apple silicon, Xcode command line tools, pkg-config and Go with automatic toolchain selection enabled. The Go module pins the toolchain version. The first build uses Python 3 with venv and pip to set up Meson and Ninja, downloads the archives in [media.lock](Tools/media.lock), verifies their SHA-256 digests and builds a cached libmpv dylib under `.build/media`. Subsequent builds reuse it until the recipe, renderer patch or lock file changes. The local playback tests also use the FFmpeg CLI with libx264.
 
 ~~~sh
 ./build.sh                         # Shelf.app, ad hoc signed
@@ -94,7 +96,7 @@ SHELF_TEST_ONLINE=1 ./test.sh --play  # also verify an online cue and cancellati
 ./release.sh                       # DMG, separate media source archive and checksums in .build/
 ~~~
 
-Keep the matching media source ZIP with any redistributed release. It contains the input archives, lockfile and build script for the replaceable library. For local timing measurements after `./test.sh --play`, run `python3 Tests/benchmark.py` with optional local H.264 or HEVC paths. See [playback measurements](BENCHMARKS.md#embedded-playback).
+Keep the matching media source ZIP with any redistributed release. It contains the input archives, renderer patch, lockfile and build script for the replaceable library. For local timing measurements after `./test.sh --play`, run `python3 Tests/benchmark.py` with optional local H.264 or HEVC paths. See [playback measurements](BENCHMARKS.md#embedded-playback).
 
 For an optional live stream lookup, supply a non-secret manifest URL in the `SHELF_TEST_MANIFEST` environment variable when running `./test.sh`. The check requests the movie ID `tt1254207` without starting playback.
 

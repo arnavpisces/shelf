@@ -5,7 +5,8 @@ import SwiftUI
     static let demoSources: [Stream] = []
     static let playback = Playback()
     static let library = Library()
-    static let window = NSWindow(contentRect:NSRect(x:20,y:50,width:1120,height:790),
+    static let activeTest = ProcessInfo.processInfo.environment["IDLE_ACTIVE"] != nil
+    static let window = NSWindow(contentRect:NSRect(x:0,y:0,width:activeTest ? 1728 : 1120,height:activeTest ? 1085 : 790),
         styleMask:[.titled,.closable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
     static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     static func wait(_ stage: String,_ check: () -> Bool) async throws {
@@ -27,7 +28,11 @@ import SwiftUI
         library.recent = []
         window.contentView = NSHostingView(rootView:Home(sampleTitles:items).environmentObject(library)
             .environmentObject(playback).preferredColorScheme(.dark))
-        window.orderFrontRegardless()
+        if activeTest {
+            window.setFrame(NSRect(x:0,y:0,width:1728,height:1085),display:true)
+            window.orderBack(nil)
+            print("window",window.windowNumber,window.backingScaleFactor,window.contentView!.bounds)
+        } else { window.orderFrontRegardless() }
         try await Task.sleep(for:.milliseconds(800))
         print("measure catalog")
         let stream = Stream(name:nil,title:nil,description:nil,infoHash:env["IDLE_HASH"]!,url:nil,fileIdx:1,addonID:UUID())
@@ -38,6 +43,10 @@ import SwiftUI
         print("startup",Int(1000*(p.firstFrame!-start)),p.decoder)
         guard p.decoder.hasPrefix("videotoolbox") else { throw Failure("Hardware decoder inactive") }
         try await wait("playing") { p.position > 1.1 }
+        if activeTest {
+            try await benchmark(p)
+            return
+        }
         weak let firstSurface = p.surface
         let subs = env["IDLE_TRACK"]
         if let subs {
@@ -114,6 +123,52 @@ import SwiftUI
         try await Task.sleep(for:.milliseconds(600))
         print("measure closed")
         try await Task.sleep(for:.milliseconds(125))
+    }
+    static func benchmark(_ p: PlayerSession) async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let surface = p.surface else { throw Failure("Missing surface") }
+        if env["IDLE_TRACK"] != nil {
+            let text = "1\n00:00:01,000 --> 00:00:06,000\nShelf • Subtitle check\n"
+            guard p.attach(Data(text.utf8),language:"eng",title:"Fixture") else { throw Failure("Subtitle") }
+            try await wait("subtitle") { p.hasSubtitleText }
+        }
+        try await wait("settled playback") { p.position >= 3.25 }
+        print("measure active")
+        let first = surface.frames
+        let drops = surface.droppedFrames()
+        let t = now
+        try await Task.sleep(for:.milliseconds(Int(env["IDLE_HOLD"] ?? "") ?? 2100))
+        print("fps",Double(surface.frames-first)/(now-t),"renderer",surface.presentation)
+        print("measure steady")
+        print("dropped",surface.droppedFrames()-drops)
+        if let expected = env["IDLE_EXPECT"], surface.presentation != expected { throw Failure("Wrong renderer") }
+        for target in [0.76,0.18,0.53,0.10] {
+            let start = now
+            let goal = target*p.duration
+            p.seek(goal)
+            try await wait("seek") { (p.restart ?? 0) > start && surface.frameTime >= start && abs(p.position-goal) < 0.45 }
+            print("seek",Int(1000*(surface.frameTime-start)),goal,p.position)
+            try await Task.sleep(for:.milliseconds(160))
+        }
+        p.togglePause()
+        try await wait("pause") { p.paused }
+        try await Task.sleep(for:.milliseconds(200))
+        if env["IDLE_VERIFY"] != nil {
+            guard surface.verifyFrame() else { throw Failure("Incorrect displayed pixels") }
+            print("pixels match")
+        }
+        let resume = now
+        p.togglePause()
+        try await wait("resume") { !p.paused && surface.frameTime > resume }
+        print("short",Int(1000*(surface.frameTime-resume)))
+        if env["IDLE_VERIFY"] != nil {
+            print("verify")
+            try await Task.sleep(for:.seconds(1))
+        }
+        playback.stop()
+        try await Task.sleep(for:.milliseconds(750))
+        print("measure closed")
+        try await Task.sleep(for:.milliseconds(150))
     }
     static func main() {
         setbuf(stdout,nil)

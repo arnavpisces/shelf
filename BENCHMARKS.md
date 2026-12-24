@@ -98,3 +98,41 @@ IDLE_TRACK=download IDLE_OFFLINE=1 IDLE_HOLD=1200 IDLE_REPEAT=3 IDLE_DISABLE=1 p
 IDLE_TRACK=embedded IDLE_OFFLINE=1 IDLE_HOLD=1000 python3 Tests/idle.py 0 .build/embedded.mp4
 IDLE_BACK=1 python3 Tests/idle.py 0
 ```
+
+## Mac playback in Shelf 0.6.8
+
+On an M2 MacBook Air with 16 GB of memory running macOS 27.2.1, Shelf used **55% less memory** while playing a 1080p test video. On compatible video the app sends the original VideoToolbox frames to the macOS display layer and draws subtitles separately. This avoids allocating full-window RGB buffers. The 32 MiB forward cache, 16 MiB back cache, hardware decoding and exact seek settings are unchanged.
+
+| 1080p HEVC Main 10, 24 fps | 0.6.7 | 0.6.8 |
+|---|---:|---:|
+| Playback memory | 464.0 MiB | 208.8 MiB |
+| CPU, percent of one core | 21.6% | 12.3% |
+| Start to first frame submission | 210 ms | 163 ms |
+| Short pause to next frame | 33 ms | 9 ms |
+| Frames submitted per second | 23.76 | 24.05 |
+| Exact seek, median within each run | 82.5 ms | 74 ms |
+| Memory 750 ms after closing playback | 110.1 MiB | 29.2 MiB |
+
+We discarded one warm-up per build, then alternated which build went first in five paired runs with the same private loopback source. Each cell is the median across runs. We used a 3456 × 2170 pixel background window, synthetic catalog, subtitles and a 42-second video-only clip. We sampled physical footprint about 5.35 seconds into playback and CPU time over the preceding 2.1 seconds. Both include the app, streaming helper and its separate VideoToolbox decoder, excluding the local seed and WindowServer. The earlier pause figures exclude the decoder. A public source, a larger catalog, audio or a different display can change these results.
+
+We jumped to 76%, 18%, 53% and 10% of the clip, waiting for playback to restart, a new frame submission and a matching player position. The two longer jumps got faster, while the shorter jumps varied by a few milliseconds. Pooling all 20 jumps per build, the median went from 69.5 to 74.5 ms, the mean from 82.4 to 77.2 ms, and the slowest from 151 to 131 ms. Timing ends at frame submission, before display scanout. These are local playback measurements, not public network timings.
+
+No frames were reported dropped in the five measured 0.6.8 playback intervals. A separate check compared both pixel planes of a paused frame after seeking with the buffer retained by the display renderer. They matched byte for byte on 1080p 8-bit H.264, 1080p 10-bit HEVC and 4K 8-bit HEVC. This verifies the frame before display scaling and color management. HDR, rotation and unsupported buffers use the existing OpenGL path.
+
+We also played the 4K HEVC clip from the pause test with subtitles enabled. Across three runs after a warm-up, median playback memory was **357.1 MiB**, including about 188 MiB in the decoder alone. The first frame took 198 ms and the measured submission rate was 24.15 fps. The 1080p memory result does not extend to every format or resolution.
+
+### Repeat the active playback check
+
+Run the Mac playback tests and build the isolated benchmark app as above. The test tracks a newly started decoder, so avoid starting other videos at the same time.
+
+~~~sh
+ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=24:duration=42 \
+  -c:v hevc_videotoolbox -profile:v main10 -b:v 7M -tag:v hvc1 -pix_fmt p010le \
+  -colorspace bt709 -color_primaries bt709 -color_trc bt709 -an -g 48 \
+  -movflags +faststart -y .build/idle/main10.mp4
+IDLE_ACTIVE=1 IDLE_TRACK=download IDLE_EXPECT=Direct python3 Tests/idle.py 5 .build/idle/main10.mp4
+IDLE_ACTIVE=1 IDLE_TRACK=download IDLE_VERIFY=1 python3 Tests/idle.py 0 .build/idle/main10.mp4
+IDLE_ACTIVE=1 IDLE_TRACK=download IDLE_GL=1 IDLE_EXPECT=GL python3 Tests/idle.py 5 .build/idle/main10.mp4
+~~~
+
+The last command forces the fallback in the current test binary. For the published comparison we used the 0.6.7 renderer and library with frame counters and the same private test harness. The fallback in 0.6.8 has a different view hierarchy.

@@ -19,7 +19,7 @@ mv "$temp/$image" .build/
 # alongside the binary for redistribution, outside the installer.
 sources="Shelf-$version-media-sources.zip"
 mkdir -p "$temp/source/Tools" "$temp/source/.build/media"
-cp Tools/{build-media.sh,media.lock} "$temp/source/Tools/"
+cp Tools/{build-media.sh,media.lock,direct-render.py,shelf-frame.h,shelf-render.h} "$temp/source/Tools/"
 while read -r name digest url; do
     file=".build/media/$name.tar"
     echo "$digest  $file" | shasum -a256 -c - >/dev/null

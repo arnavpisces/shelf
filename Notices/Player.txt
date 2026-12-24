@@ -4,3 +4,10 @@ The standalone macOS clipboard and media key hooks are disabled in this build.
 The corresponding sources, configurations and changes are specified in
 Tools/media.lock and Tools/build-media.sh in the Shelf source tree.
 To replace the library, rebuild it and run build.sh to sign a fresh app.
+
+Shelf's 2026-12-24 modification to mpv/video/out/gpu/libmpv_gpu.c adds
+optional frame and subtitle callbacks for direct display on macOS.
+Tools/direct-render.py applies the change with Tools/shelf-frame.h and
+Tools/shelf-render.h. These libmpv changes are available under the GNU
+Lesser General Public License version 2.1 or later. A compatible unmodified
+libmpv can still use the original OpenGL renderer.

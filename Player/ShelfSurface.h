@@ -1,9 +1,13 @@
 #import <AppKit/AppKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
-@interface ShelfSurface : NSOpenGLView
+@interface ShelfSurface : NSView
 #ifdef SHELF_TEST
 @property(nonatomic, readonly) double frameTime;
+@property(nonatomic, readonly) NSUInteger frames;
+@property(nonatomic, readonly) NSString *presentation;
+- (BOOL)verifyFrame;
+- (int64_t)droppedFrames;
 #endif
 @property(nonatomic, copy, nullable) void (^event)(NSString *, id);
 - (instancetype)initWithFrame:(NSRect)frame;

@@ -38,8 +38,8 @@ func main() {
 	debug.SetMemoryLimit(80 << 20)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	// Managed helpers start in a new, private directory owned by Shelf.
-	// Its lifetime spans decoder restarts, but never a change of source.
+	// Managed helpers use a private directory owned by Shelf.
+	// It can survive restarts for one exact source.
 	managed := len(os.Args) > 1 && os.Args[1] == "--session"
 	dir := "."
 	if !managed {
@@ -204,8 +204,8 @@ func stream(ctx context.Context, s source, dir string, c *torrent.Client, capaci
 		return errors.New("Empty video file. Choose another source.")
 	}
 	prime(f)
-	if runtime.GOOS == "android" {
-		defer primeTVIndex(f)()
+	if runtime.GOOS == "android" || runtime.GOOS == "darwin" {
+		defer primeIndex(f)()
 	}
 	address, closeServer, err := serve(f, capacity)
 	if err != nil {
@@ -236,6 +236,35 @@ func stats(ctx context.Context, t *torrent.Torrent, report func(string, ...any))
 
 const pieceCapacity = 512 << 20
 
+// Read one byte from already verified startup pieces to update SQLite LRU.
+// No reader or network request is created. Keep the header (including a
+// possible unaligned first piece) and tail within the existing disk budget.
+func refreshStartup(f *torrent.File, slots int) {
+	if slots < 16 {
+		return
+	}
+	t := f.Torrent()
+	first, last := f.BeginPieceIndex(), f.EndPieceIndex()-1
+	header := min(1+int((4<<20)/t.Info().PieceLength), slots/8-1, 32)
+	var probe [1]byte
+	for i := 0; i <= header; i++ {
+		index := first + i
+		if i == header {
+			index = last
+		}
+		if index > last {
+			break
+		}
+		piece := t.Piece(index)
+		if !piece.State().Complete {
+			continue
+		}
+		if _, err := piece.Storage().ReadAt(probe[:], 0); err != nil {
+			piece.UpdateCompletion()
+		}
+	}
+}
+
 // SQLite evicts old pieces independently of the torrent's in-memory completion
 // bitmap. Recheck the oldest verified pieces as the disk window rolls forward.
 // Otherwise both sides can believe we're finished and disconnect before a seek.
@@ -253,6 +282,7 @@ func watchEvictions(f *torrent.File, capacity int64) func() {
 		count := max(1, int(capacity/t.Info().PieceLength))
 		seen := make(map[int]bool)
 		var ready []int
+		completed := 0
 		for {
 			select {
 			case <-stop:
@@ -265,6 +295,10 @@ func watchEvictions(f *torrent.File, capacity int64) func() {
 					continue
 				}
 				seen[event.Index] = true
+				completed++
+				if runtime.GOOS == "darwin" && completed%max(1, count/4) == 0 {
+					refreshStartup(f, count)
+				}
 				ready = append(ready, event.Index)
 				if len(ready) > count {
 					i := ready[0]
@@ -315,16 +349,15 @@ func serve(f *torrent.File, capacity int64) (string, func(), error) {
 	return "http://" + ln.Addr().String() + path, func() { server.Close(); stopWatching() }, nil
 }
 
-// Reserve the first transfer for the header, leaving the end of the file
-// alone unless the demuxer actually asks for an index there.
+// The first transfer is always the header, ahead of speculative index data.
 func prime(f *torrent.File) {
 	f.Torrent().Piece(f.BeginPieceIndex()).SetPriority(torrent.PiecePriorityNow)
 }
 
-// Media3 commonly requests an MKV cue table or MP4 index at the end before
+// Both mpv and Media3 can request an MKV cue table or MP4 index at the end before
 // returning to the first sample. Overlap that single piece with the header.
 // Release both hints once a player is reading so an eviction cannot pin them.
-func primeTVIndex(f *torrent.File) func() {
+func primeIndex(f *torrent.File) func() {
 	t := f.Torrent()
 	first, last := f.BeginPieceIndex(), f.EndPieceIndex()-1
 	switch strings.ToLower(filepath.Ext(f.Path())) {
@@ -339,7 +372,13 @@ func primeTVIndex(f *torrent.File) func() {
 	}
 	// This is only a startup hint. Active readers own their own priorities.
 	done := make(chan struct{})
-	timer := time.AfterFunc(25*time.Second, func() {
+	delay := 25 * time.Second
+	if runtime.GOOS == "darwin" {
+		// Give slow swarms the full opening read timeout. Dropping the tail
+		// early can strand a partially downloaded index behind a slow header.
+		delay = 75 * time.Second
+	}
+	timer := time.AfterFunc(delay, func() {
 		defer close(done)
 		t.Piece(first).SetPriority(torrent.PiecePriorityNone)
 		if last != first {

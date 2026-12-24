@@ -1,6 +1,23 @@
 import SwiftUI
 import CryptoKit
 
+// Opt-in, local benchmark output. No source, title, playback position or URL.
+@MainActor enum StartupTiming {
+    private static let enabled = ProcessInfo.processInfo.environment["SHELF_TIMING"] == "1"
+    private static var start: TimeInterval?
+    static func begin() {
+        guard enabled else { return }
+        start = ProcessInfo.processInfo.systemUptime
+        mark("resume")
+    }
+    static func mark(_ stage: String) {
+        guard let since = start else { return }
+        print("shelf-timing",stage,Int(1000*(ProcessInfo.processInfo.systemUptime-since)))
+        fflush(stdout)
+    }
+    static func end() { start = nil }
+}
+
 // Re-resolve the original choice through the same installed provider on explicit Resume.
 // Never persist a provider link, signed media URL or raw peer identifier in history.
 struct ResumeSource: Codable {
@@ -116,14 +133,70 @@ struct ResumeOffer {
     }
 }
 
-// One private cache per selection. A sleeping player owns only the directory
-// and the original request in RAM, never an open server or peer connection.
-private final class PieceCache: Sendable {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-" + UUID().uuidString)
-    init() throws {
-        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+// Only the last selected peer stream can be reused. The directory stays locked
+// until the writer exits, even when the user backs out and immediately resumes.
+final class PieceCache: Sendable {
+    static let lifetime: TimeInterval = 24 * 60 * 60
+    static let preference = "player.keepLastBuffer"
+    static var enabled: Bool { UserDefaults.standard.object(forKey:preference) as? Bool != false }
+    static var root: URL {
+        let id = Bundle.main.bundleIdentifier ?? "org.example.ShelfTest"
+        return FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent(id).appendingPathComponent("Playback-v1")
     }
-    deinit { try? FileManager.default.removeItem(at:folder) }
+    let folder: URL
+    private let lock: Int32
+    private var marker: URL { folder.appendingPathComponent("resume") }
+
+    static func key(_ movie: Movie, _ source: ResumeSource?) -> Data? {
+        guard let source, source.peer else { return nil }
+        let prefix = Data((source.provider.uuidString + "|" + movie.streamID + "|").utf8)
+        return Data(SHA256.hash(data:prefix + source.fingerprint))
+    }
+
+    init(folder: URL = PieceCache.root.appendingPathComponent(UUID().uuidString), create: Bool = true) throws {
+        self.folder = folder
+        if create {
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,
+                                                    attributes:[.posixPermissions:0o700])
+        }
+        lock = open(folder.path,O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK | O_NONBLOCK)
+        guard lock >= 0 else { throw Failure("Playback cache unavailable.") }
+    }
+
+    func retainForResume(_ key: Data) {
+        try? key.write(to:marker,options:.atomic)
+    }
+    func discard() { try? FileManager.default.removeItem(at:marker) }
+
+    static func recover(root: URL = root, now: Date = Date()) -> (Data,PieceCache,Date)? {
+        let fm = FileManager.default
+        let candidates = (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)) ?? []
+        var found: (Data,PieceCache,Date)?
+        for url in candidates where UUID(uuidString:url.lastPathComponent) != nil {
+            guard let cache = try? PieceCache(folder:url,create:false) else { continue }
+            guard enabled,
+                  let modified = try? cache.marker.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
+                  modified <= now, now.timeIntervalSince(modified) < lifetime,
+                  let key = try? Data(contentsOf:cache.marker), key.count == 32,
+                  fm.fileExists(atPath:url.appendingPathComponent("info").path),
+                  fm.fileExists(atPath:url.appendingPathComponent("buffer.db").path),
+                  found.map({ $0.2 < modified }) ?? true else {
+                cache.discard()
+                continue
+            }
+            found?.1.discard()
+            found = (key,cache,modified)
+        }
+        return found
+    }
+
+    deinit {
+        if !FileManager.default.fileExists(atPath:marker.path) {
+            try? FileManager.default.removeItem(at:folder)
+        }
+        Darwin.close(lock)
+    }
 }
 
 private final class EngineSession {
@@ -153,10 +226,62 @@ private final class EngineSession {
     private var parked: EngineSession?
     private var request: Data?
     private var prepared: EngineSession?
+    private var lastBuffer: (key: Data, cache: PieceCache, date: Date)?
+    private var writer: Process?
+    private var expiry: Task<Void,Never>?
+
+    init() {
+        lastBuffer = PieceCache.recover()
+        scheduleExpiry()
+    }
+
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        guard let lastBuffer else { return }
+        let delay = max(0,PieceCache.lifetime + lastBuffer.date.timeIntervalSinceNow)
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(delay)) } catch { return }
+            self?.clearBuffer()
+        }
+    }
+
+    func clearBuffer() {
+        expiry?.cancel()
+        lastBuffer?.cache.discard()
+        lastBuffer = nil
+        writer = nil
+    }
+
+    func pruneBuffer(_ recent: [Entry], _ providers: [StreamAddon]) {
+        guard let lastBuffer else { return }
+        let usable = recent.contains { entry in
+            !entry.finished && PieceCache.key(entry.movie,entry.source) == lastBuffer.key &&
+            providers.contains { $0.id == entry.source?.provider && $0.accepts(entry.movie.kind,entry.movie.streamID) }
+        }
+        if !usable { clearBuffer() }
+    }
+
+    private func rememberBuffer(_ key: Data?, _ engine: EngineSession) {
+        if lastBuffer?.cache !== engine.cache { clearBuffer() }
+        guard let key, PieceCache.enabled else { return }
+        lastBuffer = (key,engine.cache,Date())
+        writer = engine.helper
+        engine.cache.retainForResume(key)
+        scheduleExpiry()
+    }
+
+    private func reusable(_ key: Data?) -> PieceCache? {
+        guard let lastBuffer, lastBuffer.key == key, PieceCache.enabled,
+              Date().timeIntervalSince(lastBuffer.date) < PieceCache.lifetime,
+              FileManager.default.fileExists(atPath:lastBuffer.cache.folder.path) else { return nil }
+        return lastBuffer.cache
+    }
 
     // Bootstrap routing only. No title or hash leaves Shelf until selection.
-    func prepare() {
+    func prepare(resuming entry: Entry? = nil) {
         guard prepared == nil, session == nil, sleeping == nil else { return }
+        // Never start two writers while an earlier helper is still exiting.
+        if let entry, reusable(PieceCache.key(entry.movie,entry.source)) != nil { return }
         prepared = try? EngineSession(prepare:true)
     }
     func discardPrepared() { prepared = nil }
@@ -176,6 +301,7 @@ private final class EngineSession {
         stop()
         error = nil
         defer { discardPrepared() }
+        StartupTiming.mark("source")
         let player = PlayerSession(movie:movie,library:library,resume:resume,release:stream.label,source:ResumeSource(stream))
         session = player
         player.hibernate = { [weak self, weak player] in
@@ -192,19 +318,25 @@ private final class EngineSession {
             self.stop()
             self.error = failure
         }
+        let key = PieceCache.key(movie,ResumeSource(stream))
+        if reusable(key) == nil { clearBuffer() }
         if let hash = stream.infoHash {
-            player.status = "Finding peers…"
+            player.status = reusable(key) == nil ? "Finding peers…" : "Resuming…"
             do {
-                let engine: EngineSession
-                if let ready = prepared, ready.helper.isRunning { engine = ready }
-                else { engine = try EngineSession(prepare:false) }
-                active = engine
                 var payload: [String:Any] = ["infoHash":hash]
                 payload["fileIdx"] = stream.fileIdx
                 let data = try JSONSerialization.data(withJSONObject:payload) + Data([10])
                 request = data
-                try engine.input.fileHandleForWriting.write(contentsOf:data)
-                listen(engine.output,player)
+                let cache = reusable(key)
+                if cache != nil, let writer, writer.isRunning {
+                    Task { [weak self,weak player] in
+                        await Task.detached { writer.waitUntilExit() }.value
+                        guard let self, let player, self.session === player else { return }
+                        self.connect(cache,key,data,player)
+                    }
+                } else {
+                    connect(cache,key,data,player)
+                }
             } catch {
                 player.finish("Could not launch the streaming engine.")
                 return
@@ -222,6 +354,22 @@ private final class EngineSession {
         Task { [weak self, weak player] in
             guard let player, self?.session === player else { return }
             player.start()
+        }
+    }
+
+    private func connect(_ cache: PieceCache?, _ key: Data?, _ data: Data, _ player: PlayerSession) {
+        do {
+            let engine: EngineSession
+            if cache == nil, let prepared, prepared.helper.isRunning { engine = prepared }
+            else { engine = try EngineSession(prepare:false,reuse:cache) }
+            active = engine
+            rememberBuffer(key,engine)
+            StartupTiming.mark(cache == nil ? "fresh" : "reuse")
+            try engine.input.fileHandleForWriting.write(contentsOf:data)
+            listen(engine.output,player)
+        } catch {
+            clearBuffer()
+            player.finish("Could not launch the streaming engine.")
         }
     }
 
@@ -251,6 +399,7 @@ private final class EngineSession {
         do {
             let engine = try EngineSession(prepare:false,reuse:cache)
             active = engine
+            if let lastBuffer, lastBuffer.cache === cache { rememberBuffer(lastBuffer.key,engine) }
             try engine.input.fileHandleForWriting.write(contentsOf:request)
             listen(engine.output,player)
         } catch { player.finish("Could not reopen the playback cache.") }
@@ -270,11 +419,12 @@ private final class EngineSession {
                             player.finish("Invalid stream address.")
                             return
                         }
+                        StartupTiming.mark("metadata")
                         player.address = address
                     case "stats" where parts.count == 3 && self?.session === player:
                         let next = "\(parts[1]) peers   ·   \(parts[2]) MiB/s"
                         if next != player.stats { player.stats = next }
-                    case "error": player.finish(String(line.dropFirst(6))); return
+                    case "error": self?.clearBuffer(); player.finish(String(line.dropFirst(6))); return
                     default: break
                     }
                 }
@@ -572,8 +722,12 @@ struct PlayerTrack: Identifiable {
             waitingForPreview = false
             still = value as? NSImage
             hibernate?()
-        case "frame": firstFrame = now; still = nil
+        case "frame":
+            firstFrame = now
+            still = nil
+            StartupTiming.mark("frame")
         case "playing":
+            StartupTiming.mark("playing")
             restart = now
             status = ""
             if restoring {
@@ -592,6 +746,10 @@ struct PlayerTrack: Identifiable {
             if duration > 0 { lastPosition = duration }
             finish(nil)
         case "time-pos" where n != nil:
+            if lastPosition <= startAt + 0.2 && number > startAt + 0.2 && restart != nil {
+                StartupTiming.mark("advancing")
+                StartupTiming.end()
+            }
             lastPosition = number
             if now - lastUpdate >= 0.18 || abs(position-number) > 1 || paused {
                 position = number

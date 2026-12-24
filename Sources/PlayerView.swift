@@ -146,6 +146,7 @@ private struct CaptionPanel: View {
 
 struct PlayerView: View {
     @ObservedObject var player: PlayerSession
+    @AppStorage(PieceCache.preference) private var keepBuffer = true
     @AppStorage(PlayerSession.sleepKey) private var sleepOnPause = true
     var providers: [StreamAddon] = []
     @State private var episodes: [Episode] = []
@@ -251,6 +252,7 @@ struct PlayerView: View {
             }
         }
         Toggle("Sleep after 15 minutes paused",isOn:$sleepOnPause)
+        Toggle("Keep last stream buffered for 24 hours",isOn:$keepBuffer)
         Button("Open subtitles…",action:openFile)
         Divider()
         Button("Close video") { player.finish(nil) }

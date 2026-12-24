@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -143,6 +144,13 @@ func TestStream(t *testing.T) {
 	// Read more than the test cache holds, then seek back into evicted data.
 	if int64(len(data)) > capacity {
 		for _, length := range []int{len(data), 1 << 20} {
+			if runtime.GOOS == "darwin" && length < len(data) {
+				for _, i := range []int{f.BeginPieceIndex(), f.EndPieceIndex() - 1} {
+					if !tr.Piece(i).Storage().Completion().Complete {
+						t.Fatalf("startup piece %d was evicted", i)
+					}
+				}
+			}
 			got, err := h.Get(address)
 			checked(t, err)
 			b, err := io.ReadAll(io.LimitReader(got.Body, int64(length)))
@@ -257,13 +265,13 @@ func TestIdleRangeRecovery(t *testing.T) {
 	}
 }
 
-func TestTVIndexBeforePlayback(t *testing.T) {
+func TestIndexBeforePlayback(t *testing.T) {
 	data := make([]byte, 3<<20)
 	_, err := rand.Read(data)
 	checked(t, err)
 	f := localVideo(t, data, 32<<20, nil)
 	prime(f)
-	defer primeTVIndex(f)()
+	defer primeIndex(f)()
 	tr := f.Torrent()
 	first, last := f.BeginPieceIndex(), f.EndPieceIndex()-1
 	deadline := time.Now().Add(5 * time.Second)

@@ -27,6 +27,7 @@ struct Home: View {
     #if CAPTURE
     var sampleTitles: [Movie] = []
     #endif
+    @AppStorage(PieceCache.preference) private var keepBuffer = true
     @State private var query = ""
     @State private var saved = false
     @State private var results: [Movie] = []
@@ -166,6 +167,7 @@ struct Home: View {
         }.padding(.horizontal,30).padding(.top,6).padding(.bottom,18)
     }
     private func cancelResume() {
+        if resuming != nil { playback.discardPrepared(); StartupTiming.end() }
         resumeTask?.cancel()
         resumeTask = nil
         resuming = nil
@@ -174,8 +176,13 @@ struct Home: View {
 
     private func playRecent(_ entry: Entry, fromStart: Bool) {
         cancelResume()
+        StartupTiming.begin()
         let providers = addons.items
         resuming = entry.id
+        if let source = entry.source, source.peer,
+           providers.contains(where:{ $0.id == source.provider && $0.accepts(entry.movie.kind,entry.movie.streamID) }) {
+            playback.prepare(resuming:entry)
+        }
         resumeTask = Task {
             guard let result = try? await ResumeLookup.resolve(entry,providers:providers),
                   !Task.isCancelled else { return }
@@ -186,6 +193,8 @@ struct Home: View {
             if case .exact(let match) = result {
                 playback.start(entry.movie,match,!fromStart,library)
             } else {
+                playback.discardPrepared()
+                StartupTiming.end()
                 offer = ResumeOffer(entry:entry,fromStart:fromStart,result:result)
             }
         }
@@ -334,7 +343,12 @@ struct Home: View {
         .onChange(of:search) { cancelResume() }
         .onChange(of:saved) { cancelResume() }
         .onChange(of:kind) { cancelResume() }
-        .onChange(of:addons.items) { cancelResume() }
+        .onChange(of:keepBuffer) { if !keepBuffer { playback.clearBuffer() } }
+        .onAppear { playback.pruneBuffer(library.recent,addons.items) }
+        .onChange(of:addons.items) { cancelResume(); playback.pruneBuffer(library.recent,addons.items) }
+        .onChange(of:library.recent.map { $0.finished ? "" : $0.movie.streamID }) {
+            playback.pruneBuffer(library.recent,addons.items)
+        }
         .onChange(of:settings) { cancelResume() }
         .onChange(of:selected) { cancelResume() }
         .onDisappear { cancelResume() }

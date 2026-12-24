@@ -41,10 +41,10 @@
     <h1>Pick a movie. <em>Press play.</em></h1>
     <p>Browse movies and TV shows, choose a stream from your add-ons and watch in Shelf. Available for Mac and Android TV.</p>
     <div class="actions">
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.8/Shelf-0.6.8-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.9/Shelf-0.6.9-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
       <a class="secondary" href="#android-tv">Android TV<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></svg></a>
     </div>
-    <p class="requirements"><strong>10.1 MB</strong> · Apple silicon · macOS 15+ · <a href="#setup">Mac install guide</a></p>
+    <p class="requirements"><strong>11.1 MB</strong> · Apple silicon · macOS 15+ · <a href="#setup">Mac install guide</a></p>
   </div>
   <div class="cinema">
     <div class="light" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -103,7 +103,7 @@
   <div class="extras">
     <article>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4z"/></svg>
-      <h3>Pick up where you left off</h3><p>Resume from Recently Watched on each device. On Mac, Shelf also frees memory after 15 minutes on pause. Press Space to pick up where you left off.</p>
+      <h3>Pick up where you left off</h3><p>Resume from Recently Watched on either device. On Mac, Shelf can reuse buffered video even after you quit. It also frees memory after 15 minutes on pause.</p>
     </article>
     <article>
       <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h2m3 0h7M6 16h7m3 0h2"/></svg>
@@ -162,15 +162,15 @@
   <div class="install wrap">
     <div>
       <h2>Get Shelf<br><em>for Mac.</em></h2>
-      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.8/Shelf-0.6.8-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
-      <p class="requirements">Shelf 0.6.8 · <strong>10.1 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
+      <a class="button" href="https://github.com/arnavpisces/shelf/releases/download/v0.6.9/Shelf-0.6.9-arm64.dmg"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+      <p class="requirements">Shelf 0.6.9 · <strong>11.1 MB DMG</strong><br>Apple silicon · macOS 15 or later</p>
     </div>
     <div class="faq">
       <details id="setup" open>
         <summary>Install Shelf on Mac</summary>
         <ol class="steps">
           <li><strong>Move Shelf to Applications</strong><p>Open the downloaded DMG. Drag Shelf onto the Applications folder, eject the disk image and open Shelf from Applications.</p></li>
-          <li><strong>Check the first launch</strong><p>Apple hasn’t notarized this release. If macOS can’t verify the developer, check the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.6.8">release and checksum</a>. Only if you trust the download, go to <strong>System Settings → Privacy &amp; Security</strong> after the first attempt and choose <strong>Open Anyway</strong> for Shelf if available.</p>
+          <li><strong>Check the first launch</strong><p>Apple hasn’t notarized this release. If macOS can’t verify the developer, check the <a href="https://github.com/arnavpisces/shelf/releases/tag/v0.6.9">release and checksum</a>. Only if you trust the download, go to <strong>System Settings → Privacy &amp; Security</strong> after the first attempt and choose <strong>Open Anyway</strong> for Shelf if available.</p>
           <p>Stop if macOS reports damage or malware. <a href="https://support.apple.com/en-us/102445">Read Apple’s guide</a>.</p></li>
           <li><strong>Choose your source</strong><p>Browse and save titles right away. To watch, select <a href="#addons">Connect add-on</a>, paste a trusted provider’s manifest link and confirm the address. Select <strong>Add</strong>, then <strong>Done</strong>.</p></li>
         </ol>
@@ -178,6 +178,7 @@
       <details><summary>Mac keyboard shortcuts and volume</summary>
         <p>Press Space or K to play and pause. Left and Right skip five seconds. J and L skip ten. Use 0–9 to jump through the video in ten percent steps. F toggles full screen, C opens subtitles and Q closes the video.</p>
         <p>When you go back, Shelf remembers your source and where you stopped. Click Resume in Recently Watched to keep watching. If the source is missing, confirm the suggestion or select Choose another. Use the three-dot menu to start over or remove a title.</p>
+        <p>For faster restarts, Shelf keeps up to 512 MiB of video from your last P2P stream on disk, plus metadata and database overhead. The buffer expires after 24 hours. If Shelf is closed, it clears expired data the next time it opens. To opt out, right-click the video and turn off <strong>Keep last stream buffered for 24 hours</strong>.</p>
         <p>During a show, click the right edge or press E to see episodes. Click Next episode or press N to see sources for the next episode, including the first of a new season. Choose a source to switch. Press Esc to go back.</p>
         <p>Up and Down change volume by five points. M mutes or restores sound. Click the speaker for the 0–150% slider, then click the percentage to reset it to 100%. Boosting loud audio can cause distortion.</p>
       </details>

@@ -94,6 +94,36 @@ import SwiftUI
             print("seek-ms",Int(1000*(p.restart!-seek)))
         }
     }
+    static func checkBuffer(_ movie: Movie, _ source: Stream) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let key = PieceCache.key(movie,ResumeSource(source))!
+        var alternate = movie
+        alternate.episode = 5
+        precondition(PieceCache.key(alternate,ResumeSource(source)) != key)
+        var other = source
+        other.addonID = UUID()
+        precondition(PieceCache.key(movie,ResumeSource(other)) != key)
+        let folder = root.appendingPathComponent(UUID().uuidString)
+        do {
+            let cache = try PieceCache(folder:folder)
+            cache.retainForResume(key)
+            for file in ["info","buffer.db"] {
+                try Data([1]).write(to:folder.appendingPathComponent(file))
+            }
+            guard PieceCache.recover(root:root) == nil else { throw Failure("Concurrent writer") }
+            withExtendedLifetime(cache) {}
+        }
+        do {
+            guard let (saved,cache,_) = PieceCache.recover(root:root), saved == key,
+                  cache.folder.lastPathComponent == folder.lastPathComponent else { throw Failure("Lost cache") }
+        }
+        let later = Date().addingTimeInterval(PieceCache.lifetime+1)
+        guard PieceCache.recover(root:root,now:later) == nil,
+              !FileManager.default.fileExists(atPath:folder.path) else { throw Failure("Expired data retained") }
+        print("Resume cache identity, exclusive lease, recovery and expiry passed")
+    }
+
     static func checkResumeLookup() async throws {
         let url = URL(string:"https://example.org/manifest.json")!
         let manifest = Data(#"{"name":"Test","id":"org.example","resources":["stream"],"types":["movie","series"]}"#.utf8)
@@ -109,6 +139,7 @@ import SwiftUI
             precondition(video == "local:2:4" && kind == "series" && provider.id == original.id)
             return [fast,chosen]
         }
+        try checkBuffer(episode,chosen)
         let old = Entry(movie:episode,position:9,duration:14)
         var recent = old
         recent.source = ResumeSource(chosen)

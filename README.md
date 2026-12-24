@@ -2,7 +2,7 @@
 
 **Find a movie, pick a stream and press play.** A native player for Apple silicon Macs and Android TV with movie and series catalogs, user-installed stream add-ons and local watch history.
 
-[Download Shelf 0.6.8 for Mac · 10.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.8/Shelf-0.6.8-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
+[Download Shelf 0.6.9 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.9/Shelf-0.6.9-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
 
 ## Lawful use only
 
@@ -11,6 +11,10 @@ Use Shelf strictly for legal streaming. Choose only sources and subtitles you ha
 Shelf is an independent player. It supplies no films, shows or stream providers. A listing in the catalog or a result from an add-on does not establish permission. You are responsible for checking the laws where you use Shelf, applicable licences and provider terms before streaming, downloading or sharing anything. If you are unsure you have permission, do not proceed.
 
 **Recently Watched** sits above recommendations on Mac and Android TV. Resume opens the same movie or episode from your previous source when it’s available. A P2P label means resuming reconnects to peers. Browsing your history never starts playback or contacts stream providers.
+
+On Mac, Shelf can reuse video already buffered for the last P2P stream after you quit. Resume checks the same provider, episode and source before reusing any data. Missing video still needs to download. [Resume timings and limits](BENCHMARKS.md#resuming-a-stream-in-shelf-for-mac-069)
+
+The private disk cache holds up to 512 MiB of video plus metadata and database overhead. It expires 24 hours after the last selection. If Shelf is closed, cleanup runs when it next opens. Starting a different stream replaces the buffer. To disable retention, right-click the video and turn off **Keep last stream buffered for 24 hours**.
 
 History stays on each device, with up to 40 titles and the latest episode per series. Finished titles show **Play again**. Removing a title from the row leaves your bookmarks intact.
 
@@ -38,9 +42,9 @@ Catalog and provider requests reveal your IP and the requested title or episode.
 
 ## Install on Mac
 
-Shelf requires an Apple silicon Mac running macOS 15 or later. The **10.1 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
+Shelf requires an Apple silicon Mac running macOS 15 or later. The **11.1 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
 
-1. Download the DMG and checksum from the [0.6.8 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.8). In the download folder, run `shasum -a 256 -c Shelf-0.6.8-arm64.dmg.sha256`.
+1. Download the DMG and checksum from the [0.6.9 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.9). In the download folder, run `shasum -a 256 -c Shelf-0.6.9-arm64.dmg.sha256`.
 2. Open the image and drag Shelf into Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks it, check the source and checksum and review [Apple’s instructions](https://support.apple.com/en-us/102445).
 3. Launch Shelf from Applications. Choose **Connect add-on** or browse the catalog first. Upgrading preserves your library and saved add-ons. Shelf 0.6 leaves any previous standalone player installation in place.
 
@@ -58,9 +62,9 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 
 **Privacy.** Catalog and artwork services see requests and your IP address. With peer-to-peer sources, discovery can expose your IP to other devices. Selecting a source can also reveal the file identifier to peers and trackers. Your watch history and saved titles stay on your Mac.
 
-## Watch on Mac in 0.6.8
+## Watch on Mac in 0.6.9
 
-Shelf now sends compatible hardware-decoded video frames directly to macOS and draws subtitles separately. This reduces memory use during playback while keeping the original resolution and bit depth. HDR, rotated video and other formats that need extra processing still use the existing player renderer. [Playback measurements](BENCHMARKS.md#mac-playback-in-shelf-068)
+Shelf sends compatible hardware-decoded video frames directly to macOS and draws subtitles separately. This reduces memory use during playback while keeping the original resolution and bit depth. HDR, rotated video and other formats that need extra processing still use the existing player renderer. [Playback measurements](BENCHMARKS.md#mac-playback-in-shelf-068)
 
 - Choose **Movies** or **TV Shows**. Search by name or IMDb ID with **⌘F**. Adjust Local–Global, change your region or shuffle. Ranking uses ratings, genre variety, daily rotation, Saved and Continue Watching.
 - Open a title for the synopsis, cast, IMDb link, seasons and episodes. Combine quality and size filters. Each size band includes its lower limit. Sources without a size appear under **All sizes** and **Unknown size**. Choose **Smallest first** or **Largest first** to sort known sizes and leave unknown ones at the end. **Fast start** balances reported seeders and file size and puts direct HTTPS options first. The MiB/s number estimates the average speed a release needs. Hover to see the provider’s full text.

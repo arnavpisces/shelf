@@ -136,3 +136,19 @@ IDLE_ACTIVE=1 IDLE_TRACK=download IDLE_GL=1 IDLE_EXPECT=GL python3 Tests/idle.py
 ~~~
 
 The last command forces the fallback in the current test binary. For the published comparison we used the 0.6.7 renderer and library with frame counters and the same private test harness. The fallback in 0.6.8 has a different view hierarchy.
+
+## Resuming a stream in Shelf for Mac 0.6.9
+
+We quit and reopened Shelf three times on the M2 Mac described above. Each time we clicked Resume on the same episode with the original source available. We paused playback before the first trial to let the buffer fill. All three trials had video on disk around the saved position.
+
+| From clicking Resume | Run 1 | Run 2 | Run 3 |
+|---|---:|---:|---:|
+| Original source confirmed | 413 ms | 327 ms | 419 ms |
+| First frame submitted | 1,013 ms | 782 ms | 846 ms |
+| Playback passed the saved time by 0.2 seconds | 1,215 ms | 1,039 ms | 1,078 ms |
+
+The median time to moving playback was **1.08 seconds**. These timings exclude opening the app. They depend on provider response and how much video is already buffered. In a development build, an empty cache took 81.1 seconds to reach moving playback. A partial cache produced a frame in 860 ms but took 53.4 seconds to advance. A first frame alone can hide a long stall.
+
+After the third restart, the saved playback position advanced 90 seconds in a 90-second window. We sampled the combined macOS physical footprint of Shelf, the streaming helper and the associated hardware decoder once per second. Memory averaged 251 MiB and peaked at 268 MiB. CPU averaged 23% of one core. This short run measures playback with some video already on disk. It does not predict steady-state memory for other formats or network conditions.
+
+To repeat, quit Shelf and run `SHELF_TIMING=1 /Applications/Shelf.app/Contents/MacOS/Shelf` in Terminal, adjusting the path if needed. Use a stream you have permission to watch. Play long enough to save progress, quit, relaunch with the same command and click Resume. The `shelf-timing` lines report cumulative milliseconds. Record whether the helper reported `fresh` or `reuse` and compare `advancing` across similar buffer conditions.

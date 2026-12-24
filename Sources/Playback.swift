@@ -116,11 +116,26 @@ struct ResumeOffer {
     }
 }
 
+// One private cache per selection. A sleeping player owns only the directory
+// and the original request in RAM, never an open server or peer connection.
+private final class PieceCache: Sendable {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-" + UUID().uuidString)
+    init() throws {
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+    }
+    deinit { try? FileManager.default.removeItem(at:folder) }
+}
+
 private final class EngineSession {
+    let cache: PieceCache
     let helper = Process(), input = Pipe(), output = Pipe()
-    init(prepare: Bool) throws {
+    init(prepare: Bool, reuse: PieceCache? = nil) throws {
+        let cache = try reuse ?? PieceCache()
+        self.cache = cache
+        helper.currentDirectoryURL = cache.folder
+        helper.terminationHandler = { [cache] _ in withExtendedLifetime(cache) {} }
         helper.executableURL = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("shelf-engine")
-        helper.arguments = prepare ? ["--prepare"] : []
+        helper.arguments = ["--session"] + (prepare ? ["--prepare"] : [])
         helper.standardInput = input
         helper.standardOutput = output
         helper.standardError = FileHandle.nullDevice
@@ -132,18 +147,25 @@ private final class EngineSession {
 
 @MainActor final class Playback: ObservableObject {
     @Published private(set) var session: PlayerSession?
+    @Published private(set) var sleeping: PlayerSession?
     @Published var error: String?
     private var active: EngineSession?
+    private var parked: EngineSession?
+    private var request: Data?
     private var prepared: EngineSession?
 
     // Bootstrap routing only. No title or hash leaves Shelf until selection.
     func prepare() {
-        guard prepared == nil, session == nil else { return }
+        guard prepared == nil, session == nil, sleeping == nil else { return }
         prepared = try? EngineSession(prepare:true)
     }
     func discardPrepared() { prepared = nil }
 
     func stop() {
+        parked = nil
+        request = nil
+        sleeping?.close()
+        sleeping = nil
         session?.close()
         session = nil
         active?.close()
@@ -156,8 +178,17 @@ private final class EngineSession {
         defer { discardPrepared() }
         let player = PlayerSession(movie:movie,library:library,resume:resume,release:stream.label,source:ResumeSource(stream))
         session = player
+        player.hibernate = { [weak self, weak player] in
+            guard let self, let player, self.session === player else { return }
+            self.parked = self.active
+            self.active = nil
+            player.suspend()
+            self.parked?.close()
+            self.sleeping = player
+            self.session = nil
+        }
         player.finish = { [weak self, weak player] failure in
-            guard let self, let player, player === self.session else { return }
+            guard let self, let player, player === self.session || player === self.sleeping else { return }
             self.stop()
             self.error = failure
         }
@@ -171,6 +202,7 @@ private final class EngineSession {
                 var payload: [String:Any] = ["infoHash":hash]
                 payload["fileIdx"] = stream.fileIdx
                 let data = try JSONSerialization.data(withJSONObject:payload) + Data([10])
+                request = data
                 try engine.input.fileHandleForWriting.write(contentsOf:data)
                 listen(engine.output,player)
             } catch {
@@ -193,11 +225,42 @@ private final class EngineSession {
         }
     }
 
+    func resumeSleeping() {
+        guard let player = sleeping else { return }
+        sleeping = nil
+        session = player
+        if let previous = parked, let request {
+            parked = nil
+            // Launch first so cache recovery overlaps renderer setup. Only a
+            // click during shutdown needs to wait for the old SQLite writer.
+            let process = previous.helper
+            if process.isRunning {
+                Task { [weak self, weak player] in
+                    await Task.detached { process.waitUntilExit() }.value
+                    guard let self, let player, self.session === player else { return }
+                    self.reopen(previous.cache,request,player)
+                }
+            } else {
+                reopen(previous.cache,request,player)
+            }
+        }
+        if session === player { player.wake() }
+    }
+
+    private func reopen(_ cache: PieceCache, _ request: Data, _ player: PlayerSession) {
+        do {
+            let engine = try EngineSession(prepare:false,reuse:cache)
+            active = engine
+            try engine.input.fileHandleForWriting.write(contentsOf:request)
+            listen(engine.output,player)
+        } catch { player.finish("Could not reopen the playback cache.") }
+    }
+
     private func listen(_ output: Pipe, _ player: PlayerSession) {
         Task { [weak self, weak player] in
             do {
                 for try await line in output.fileHandleForReading.bytes.lines {
-                    guard let player, self?.session === player else { return }
+                    guard let player, self?.session === player, self?.active?.output === output else { return }
                     let parts = line.split(separator:" ")
                     switch parts.first {
                     case "ready" where parts.count == 2:
@@ -208,13 +271,15 @@ private final class EngineSession {
                             return
                         }
                         player.address = address
-                    case "stats" where parts.count == 3: player.stats = "\(parts[1]) peers   ·   \(parts[2]) MiB/s"
+                    case "stats" where parts.count == 3 && self?.session === player:
+                        let next = "\(parts[1]) peers   ·   \(parts[2]) MiB/s"
+                        if next != player.stats { player.stats = next }
                     case "error": player.finish(String(line.dropFirst(6))); return
                     default: break
                     }
                 }
             } catch { /* The engine also closes its pipe on normal cancellation. */ }
-            if let player, self?.session === player { player.finish("Streaming engine disconnected.") }
+            if let player, self?.session === player, self?.active?.output === output { player.finish("Streaming engine disconnected.") }
         }
     }
 }
@@ -225,10 +290,28 @@ struct PlayerTrack: Identifiable {
 }
 
 @MainActor final class PlayerSession: ObservableObject {
-    let surface = ShelfSurface(frame:NSRect(x:0,y:0,width:640,height:360))
+    private(set) var surface: ShelfSurface? = ShelfSurface(frame:NSRect(x:0,y:0,width:640,height:360))
     let movie: Movie
     private let library: Library
-    private let startAt: Int
+    private var startAt: Double
+    private var idleTask: Task<Void,Never>?
+    private var sleepDeadline = ContinuousClock.now
+    static let sleepKey = "player.sleepOnPause"
+    private var seekable = false
+    private var waitingForPreview = false
+    private var restoreAuto = true
+    private var restoring = false
+    private var externalURL: URL?
+    private var captionFiles: [String:(String,String)] = [:]
+    private var sleepingCaption: (Data,String,String)?
+    private var localFiles = Set<String>()
+    @Published private(set) var still: NSImage?
+    var hibernate: (() -> Void)?
+    #if DEEP_SLEEP
+    static let idleSeconds = 0.8
+    #else
+    static let idleSeconds = 900.0
+    #endif
     private let resumeSource: ResumeSource?
     private var savedAt = 0
     private var started = false
@@ -278,28 +361,102 @@ struct PlayerTrack: Identifiable {
         self.release = release
         self.movie = movie
         self.library = library
-        startAt = resume ? max(0,library.progress(movie)?.position ?? 0) : 0
+        startAt = resume ? Double(max(0,library.progress(movie)?.position ?? 0)) : 0
+    }
+
+    func activity() {
+        waitingForPreview = false
+        guard paused, started, hibernate != nil,
+              UserDefaults.standard.object(forKey:Self.sleepKey) as? Bool != false else {
+            idleTask?.cancel()
+            idleTask = nil
+            return
+        }
+        // Pointer movement updates a deadline without spawning a task per event.
+        sleepDeadline = .now + .seconds(Self.idleSeconds)
+        guard idleTask == nil else { return }
+        idleTask = Task { [weak self] in
+            while let deadline = self?.sleepDeadline, deadline > .now {
+                do { try await Task.sleep(until:deadline,clock:.continuous) } catch { return }
+            }
+            guard let self, !Task.isCancelled, self.paused, self.started else { return }
+            self.idleTask = nil
+            guard self.seekable, self.restart != nil, self.duration > 0, self.firstFrame != nil,
+                  self.status.isEmpty, !self.findingCaptions else { self.activity(); return }
+            self.waitingForPreview = true
+            self.surface?.send(["screenshot-raw","video","rgba"])
+        }
+    }
+
+    fileprivate func suspend() {
+        save()
+        startAt = lastPosition
+        if address?.hasPrefix("http://127.0.0.1:") == true { address = nil }
+        externalURL = nil
+        if let track = captionRows.first(where:{ $0["type"] as? String == "sub" && $0["id"] as? Int == sid }),
+           let path = track["external-filename"] as? String {
+            externalURL = URL(fileURLWithPath:path)
+        }
+        // Only keep the selected download. Never read a filename supplied by media metadata.
+        if let url = externalURL, let (language,title) = captionFiles[url.path],
+           let data = try? Data(contentsOf:url) {
+            sleepingCaption = (data,language,title)
+        }
+        captionFiles.removeAll()
+        cancelLookup()
+        started = false
+        surface?.stop()
+        surface = nil
+        ranges = []
+        firstFrame = nil
+        restart = nil
+        stats = ""
+        captionRows = []
+    }
+
+    fileprivate func wake() {
+        surface = ShelfSurface(frame:NSRect(x:0,y:0,width:640,height:360))
+        paused = false
+        seekable = false
+        status = "Resuming…"
+        restoring = true
+        start()
     }
 
     func start() {
+        guard let surface else { return }
         surface.event = { [weak self] name, value in self?.receive(name,value) }
         guard surface.start() else { finish("Could not initialize video playback."); return }
         started = true
+        if restoring {
+            set("volume",String(volume))
+            set("mute",muted ? "yes" : "no")
+            set("speed",String(speed))
+            set("sub-scale",String(scale))
+            set("sub-color",color)
+            set("sub-delay",String(delay))
+            restoreAuto = autoSync
+            if aid > 0 { set("aid",String(aid)) }
+            set("sid",sid > 0 && externalURL == nil ? String(sid) : "no")
+        }
         loadIfReady()
     }
 
     private func loadIfReady() {
         guard started, let address else { return }
         status = "Opening video…"
-        surface.send(["loadfile",address,"replace","-1","start=\(startAt)"])
+        surface?.send(["loadfile",address,"replace","-1","start=\(startAt)"])
     }
 
     func close() {
+        idleTask?.cancel()
+        hibernate = nil
+        waitingForPreview = false
         cancelLookup()
         if started { save() }
         started = false
         finish = { _ in }
-        surface.stop()
+        surface?.stop()
     }
 
     private func save() {
@@ -308,12 +465,13 @@ struct PlayerTrack: Identifiable {
         library.remember(Entry(movie:movie,position:savedAt,duration:Int(duration),source:resumeSource))
     }
 
-    func togglePause() { surface.send(["cycle","pause"]) }
+    func togglePause() { activity(); surface?.send(["cycle","pause"]) }
     func seek(_ value: Double, relative: Bool = false) {
-        surface.send(["seek",String(value),relative ? "relative+exact" : "absolute+exact"])
+        activity()
+        surface?.send(["seek",String(value),relative ? "relative+exact" : "absolute+exact"])
     }
-    func set(_ key: String, _ value: String) { surface.send(["set",key,value]) }
-    func setAuto(_ on: Bool) { surface.send(["script-message","shelf-sync",on ? "yes" : "no"]) }
+    func set(_ key: String, _ value: String) { surface?.send(["set",key,value]) }
+    func setAuto(_ on: Bool) { surface?.send(["script-message","shelf-sync",on ? "yes" : "no"]) }
     func adjustDelay(_ seconds: Double) {
         setAuto(false)
         set("sub-delay",String(seconds))
@@ -321,7 +479,8 @@ struct PlayerTrack: Identifiable {
     func addSubtitle(_ url: URL) {
         guard url.isFileURL, ["srt","vtt","ass","ssa","sub","sup"].contains(url.pathExtension.lowercased()) else { return }
         cancelLookup()
-        surface.send(["sub-add",url.path,"select"])
+        localFiles.insert(url.standardizedFileURL.path)
+        surface?.send(["sub-add",url.standardizedFileURL.path,"select"])
     }
 
     private func cancelLookup() {
@@ -379,7 +538,7 @@ struct PlayerTrack: Identifiable {
                 if let track = self.captionRows.first(where:{ $0["title"] as? String == title && $0["lang"] as? String == captionLanguage.rawValue }),
                    let id = track["id"] as? Int {
                     self.set("sid",String(id))
-                } else if !self.surface.attachSubtitle(result.data,language:captionLanguage.rawValue,title:title) {
+                } else if !self.attach(result.data,language:captionLanguage.rawValue,title:title) {
                     self.captionNote = "Couldn’t load subtitles"
                 }
             } catch {
@@ -388,6 +547,13 @@ struct PlayerTrack: Identifiable {
                 self.captionNote = "Subtitles unavailable"
             }
         }
+    }
+
+    func attach(_ data: Data, language: String, title: String) -> Bool {
+        guard let surface, surface.attachSubtitle(data,language:language,title:title),
+              let path = surface.lastSubtitlePath else { return false }
+        captionFiles[path] = (language,title)
+        return true
     }
 
     private func receive(_ name: String, _ value: Any) {
@@ -401,8 +567,26 @@ struct PlayerTrack: Identifiable {
         #endif
         case "container-fps": fps = number
         case "caption-failed": captionNote = "Couldn’t load subtitles"
-        case "frame": firstFrame = now
-        case "playing": restart = now; status = ""; if movie.imdbURL != nil { selectCaptions() }
+        case "preview":
+            guard waitingForPreview, paused, started else { return }
+            waitingForPreview = false
+            still = value as? NSImage
+            hibernate?()
+        case "frame": firstFrame = now; still = nil
+        case "playing":
+            restart = now
+            status = ""
+            if restoring {
+                restoring = false
+                setAuto(restoreAuto)
+                if let url = externalURL {
+                    if let (data,language,title) = sleepingCaption {
+                        sleepingCaption = nil
+                        if !attach(data,language:language,title:title) { captionNote = "Couldn’t restore subtitles" }
+                    } else if localFiles.contains(url.standardizedFileURL.path) { addSubtitle(url) }
+                    externalURL = nil
+                }
+            } else if movie.imdbURL != nil { selectCaptions() }
         case "failed": finish("Could not play this video. Try another source.")
         case "finished":
             if duration > 0 { lastPosition = duration }
@@ -416,7 +600,8 @@ struct PlayerTrack: Identifiable {
             // Save the first playable second, then checkpoint and flush again on Back.
             if (savedAt == 0 && number >= 1) || abs(Int(number)-savedAt) >= 15 { save() }
         case "duration" where number > 0: duration = number
-        case "pause": paused = n?.boolValue ?? false
+        case "seekable": seekable = n?.boolValue ?? false
+        case "pause": paused = n?.boolValue ?? false; activity()
         case "paused-for-cache" where restart != nil: status = n?.boolValue == true ? "Buffering…" : ""
         case "demuxer-cache-state" where now-lastCache >= 0.4:
             guard let data = value as? [String:Any], let spans = data["seekable-ranges"] as? [[String:Double]] else { return }

@@ -62,3 +62,39 @@ On the same TV model and OS, the [buffering test](AndroidTV/tools/buffering_test
 With two consecutive stalled reads, the test pressed OK to retry at the saved 15-second position, then repeated the test with Left to start at zero. Video and the muted audio clock advanced in all three cases.
 
 In a separate [private peer test](AndroidTV/tools/peer_test.py), the provider supplied an episode and the peer delivered metadata. A local relay held back the first video piece until the automatic retry. From selecting the source to observing the first frame took **14.69 seconds** including the deliberate stall, ADB and log polling. Shelf stayed on the selected source. No public peers were involved.
+
+## Long pauses in Shelf for Mac 0.6.7
+
+We compared the same two clips in Shelf 0.6.6 and 0.6.7 on the M2 MacBook Air described above. After 15 minutes of inactivity on a paused, seekable video, Shelf 0.6.7 saves a small still, closes the decoder and disconnects its streaming helper. Play reopens the same source at the saved position. Short pauses keep the decoder running.
+
+| Clip | Version | First frame | Short resume | Memory during short pause | Memory after long pause | Resume after long pause |
+|---|---|---:|---:|---:|---:|---:|
+| 1080p H.264 | 0.6.6 | 228 ms | 33 ms | 277.2 MiB | 255.3 MiB | 38 ms |
+| 1080p H.264 | 0.6.7 | 223 ms | 41 ms | 246.1 MiB | 58.0 MiB | 224 ms |
+| 4K HEVC | 0.6.6 | 279 ms | 28 ms | 512.5 MiB | 480.7 MiB | 50 ms |
+| 4K HEVC | 0.6.7 | 256 ms | 32 ms | 492.0 MiB | 58.1 MiB | 205 ms |
+
+Long-pause memory fell by 77% at 1080p and 88% at 4K. Waking from sleep added 186 ms and 155 ms respectively. To keep instant playback available through long pauses, right-click the video and disable **Sleep after 15 minutes paused**. Direct links can expire and missing data may take longer to fetch over a real network.
+
+A separate test varied the pause interval for 20 quick resumes in one 1080p session per build. Time to the next frame ranged from 6 to 37 ms in 0.6.6 (median 14 ms) and 6 to 46 ms in 0.6.7 (median 15.5 ms). A single 24 fps frame lasts about 42 ms, so short-resume timings vary with the point in the frame cycle.
+
+- Each cell is a median after one discarded warm-up per build and clip. We ran five 1080p and three 4K measurements per build. The test app uses an isolated profile, a 1120 × 790 point window, a synthetic catalog without artwork and a private peer on the same Mac. Both clips use hardware decoding at 24 fps without audio. These are small, controlled samples. Expect different results with other window sizes, catalogs, codecs and sources.
+- Memory is the sum of the app and its child processes using macOS physical footprint in MiB. The seed is a separate fixture. We measured 350 ms into a short pause and again after the second pause. For the sleep test only, the 900-second timer was shortened to 0.8 seconds. The second measurement follows 1.8 seconds of settling after sleep or a normal pause in the older build. This exercises teardown and wake without simulating days of memory growth.
+- Timings run from the playback or resume call to the first newly rendered video frame. Cached wake includes rebuilding the player and restarting the helper. In separate checks, the seed stopped before wake. The player restored the position and selected captions using the local cache alone. This does not establish offline playback for uncached sections.
+- We built the comparison from the v0.6.6 tag with the same frame timestamps and loopback test peer. Its second pause stayed warm. The current app launches through macOS Launch Services so it uses the bundle’s process-specific memory settings.
+
+### Run the Mac pause benchmark
+
+From the project root on an Apple silicon Mac with the build dependencies, Python 3 and FFmpeg installed, run the following. The harness opens its own test window and checks that the video surface was released, the helper exited and playback continued from the saved position.
+
+```sh
+./test.sh --play
+Tests/idle.sh
+python3 Tests/idle.py 5
+ffmpeg -v error -f lavfi -i testsrc2=size=3840x2160:rate=24:duration=9 -c:v hevc_videotoolbox -b:v 8M -tag:v hvc1 -pix_fmt yuv420p -movflags +faststart -an -y .build/idle/check4k.mp4
+python3 Tests/idle.py 3 .build/idle/check4k.mp4
+IDLE_BURST=1 python3 Tests/idle.py 0
+IDLE_TRACK=download IDLE_OFFLINE=1 IDLE_HOLD=1200 IDLE_REPEAT=3 IDLE_DISABLE=1 python3 Tests/idle.py 0
+IDLE_TRACK=embedded IDLE_OFFLINE=1 IDLE_HOLD=1000 python3 Tests/idle.py 0 .build/embedded.mp4
+IDLE_BACK=1 python3 Tests/idle.py 0
+```

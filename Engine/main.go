@@ -29,6 +29,7 @@ import (
 type source struct {
 	InfoHash string
 	FileIdx  *int
+	managed  bool // only the Mac launcher can opt into a private session cache
 }
 
 func emit(format string, args ...any) { fmt.Printf(format+"\n", args...) }
@@ -37,15 +38,22 @@ func main() {
 	debug.SetMemoryLimit(80 << 20)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	dir, err := os.MkdirTemp("/tmp", "shelf-")
-	if err != nil {
-		emit("error Cannot create playback cache.")
-		return
+	// Managed helpers start in a new, private directory owned by Shelf.
+	// Its lifetime spans decoder restarts, but never a change of source.
+	managed := len(os.Args) > 1 && os.Args[1] == "--session"
+	dir := "."
+	if !managed {
+		tmp, err := os.MkdirTemp("/tmp", "shelf-")
+		if err != nil {
+			emit("error Cannot create playback cache.")
+			return
+		}
+		dir = tmp
+		defer os.RemoveAll(dir)
 	}
-	defer os.RemoveAll(dir)
 	// Warm the routing table without announcing any title or joining a swarm.
 	var warm *torrent.Client
-	if len(os.Args) == 2 && os.Args[1] == "--prepare" {
+	if os.Args[len(os.Args)-1] == "--prepare" {
 		if c, cleanup, e := client(dir, false, pieceCapacity); e == nil {
 			warm = c
 			defer cleanup()
@@ -61,6 +69,7 @@ func main() {
 		emit("error Invalid source.")
 		return
 	}
+	src.managed = managed
 	// The parent keeps the pipe open for the lifetime of the session.
 	go func() { _, _ = io.Copy(io.Discard, input); cancel() }()
 	if err := run(ctx, src, dir, warm); err != nil && ctx.Err() == nil {
@@ -161,6 +170,15 @@ func stream(ctx context.Context, s source, dir string, c *torrent.Client, capaci
 	if err != nil {
 		return errors.New("Invalid magnet.")
 	}
+	// SetInfoBytes verifies the metadata against this magnet before using any
+	// cached pieces. The original provider URL is never written to the cache.
+	infoPath := filepath.Join(dir, "info")
+	restored := false
+	if s.managed {
+		if b, e := os.ReadFile(infoPath); e == nil && len(b) > 0 {
+			restored = t.SetInfoBytes(b) == nil
+		}
+	}
 	if fixture != 0 {
 		t.AddPeers([]torrent.PeerInfo{{Addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: fixture}}})
 	}
@@ -173,6 +191,10 @@ func stream(ctx context.Context, s source, dir string, c *torrent.Client, capaci
 	case <-time.After(60 * time.Second):
 		return errors.New("No metadata after 60 seconds. Try a source with more seeders.")
 	case <-t.GotInfo():
+	}
+	if s.managed && !restored {
+		// Metadata is a hint. Failure to cache it must not block playback.
+		_ = os.WriteFile(infoPath, t.Metainfo().InfoBytes, 0600)
 	}
 	f, err := pick(t.Files(), s.FileIdx)
 	if err != nil {

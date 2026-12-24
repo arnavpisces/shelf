@@ -4,10 +4,13 @@
 <key>CFBundleName</key><string>Shelf</string>
 <key>CFBundleIdentifier</key><string>io.github.arnavpisces.shelf</string>
 <key>CFBundleExecutable</key><string>Shelf</string>
-<key>CFBundleShortVersionString</key><string>0.6.6</string>
-<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>0.6.7</string>
+<key>CFBundleVersion</key><string>15</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Shelf.icns</string>
+<key>LSEnvironment</key><dict>
+    <key>MallocSpaceEfficient</key><string>1</string>
+</dict>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>ATSApplicationFontsPath</key><string>.</string>
 <key>NSHighResolutionCapable</key><true/>

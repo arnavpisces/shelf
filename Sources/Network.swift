@@ -356,6 +356,7 @@ actor Artwork {
         config.timeoutIntervalForRequest = 12
         session = URLSession(configuration: config)
     }
+    func trim() { cache.removeAllObjects() }
     func image(_ link: String?, size: Int) async -> CGImage? {
         guard let link, let u = URL(string: link), u.scheme == "https" else { return nil }
         let key = "\(size)\(link)" as NSString

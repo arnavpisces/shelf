@@ -294,7 +294,7 @@ struct Home: View {
             startPoint:.leading,endPoint:.trailing),in:RoundedRectangle(cornerRadius:14))
     }
 
-    var body: some View {
+    private var catalog: some View {
         VStack(spacing:0) {
             header
             discoveries
@@ -307,11 +307,22 @@ struct Home: View {
                 }.padding(.horizontal,30).padding(.bottom,30)
             }.id("\(saved)-\(kind)-\(search)-\(shuffle)")
         }.frame(minWidth:825,minHeight:620).background(ink.ignoresSafeArea())
-        .disabled(playback.session != nil)
-        .overlay {
+    }
+
+    var body: some View {
+        ZStack {
             if let player = playback.session {
                 PlayerView(player:player,providers:addons.items).id(ObjectIdentifier(player)).ignoresSafeArea()
+            } else if let player = playback.sleeping {
+                SleepView(player:player,play:playback.resumeSleeping,back:playback.stop)
+                    .ignoresSafeArea()
+            } else {
+                catalog
             }
+        }
+        .frame(minWidth:825,minHeight:620)
+        .onChange(of:playback.session != nil) { _, playing in
+            if playing { cancelResume(); Task { await Artwork.shared.trim() } }
         }
         .sheet(item:$selected,onDismiss:{ restartID = nil }) { Details(movie:$0,addons:addons,restartID:restartID) }
         .sheet(isPresented:$settings) { AddonSettings(store:addons) }

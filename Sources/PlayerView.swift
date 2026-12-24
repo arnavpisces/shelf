@@ -146,6 +146,7 @@ private struct CaptionPanel: View {
 
 struct PlayerView: View {
     @ObservedObject var player: PlayerSession
+    @AppStorage(PlayerSession.sleepKey) private var sleepOnPause = true
     var providers: [StreamAddon] = []
     @State private var episodes: [Episode] = []
     @State private var loadAttempt = 0
@@ -170,8 +171,9 @@ struct PlayerView: View {
     @State private var visible = true
     @State private var hide: Task<Void,Never>?
     @State private var keys: Any?
-    private var window: NSWindow? { player.surface.window }
+    private var window: NSWindow? { player.surface?.window }
     private func reveal() {
+        if player.paused { player.activity() }
         visible = true
         hide?.cancel()
         hide = Task {
@@ -202,7 +204,7 @@ struct PlayerView: View {
         case 123,124: player.seek(event.keyCode == 123 ? -5 : 5,relative:true)
         case 125,126:
             if player.muted { player.set("mute","no") }
-            player.surface.send(["add","volume",event.keyCode == 125 ? "-5" : "5"])
+            player.surface?.send(["add","volume",event.keyCode == 125 ? "-5" : "5"])
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "j": player.seek(-10,relative:true)
@@ -215,7 +217,7 @@ struct PlayerView: View {
             case "n": if !event.isARepeat, let next { browse(next) }
             case "e": if !event.isARepeat && isEpisode { if drawer { dismissDrawer() } else { browse() } }
             case "c": if drawer { dismissDrawer() }; volumeOpen = false; cc.toggle()
-            case "m": if !event.isARepeat { player.surface.send(["cycle","mute"]) }
+            case "m": if !event.isARepeat { player.surface?.send(["cycle","mute"]) }
             default: return event
             }
         }
@@ -236,7 +238,7 @@ struct PlayerView: View {
             }
         }
         Menu("Volume · \(Int(player.volume))%") {
-            Button(player.muted ? "Unmute" : "Mute") { player.surface.send(["cycle","mute"]) }
+            Button(player.muted ? "Unmute" : "Mute") { player.surface?.send(["cycle","mute"]) }
             ForEach([25,50,75,100,125,150],id:\.self) { volume in
                 Button("\(volume)%") { adjustVolume(Double(volume)) }
             }
@@ -248,6 +250,7 @@ struct PlayerView: View {
                 }
             }
         }
+        Toggle("Sleep after 15 minutes paused",isOn:$sleepOnPause)
         Button("Open subtitles…",action:openFile)
         Divider()
         Button("Close video") { player.finish(nil) }
@@ -271,7 +274,7 @@ struct PlayerView: View {
     private var volumePanel: some View {
         HStack(spacing:10) {
             icon(speaker,player.muted ? "Unmute" : "Mute") {
-                player.surface.send(["cycle","mute"])
+                player.surface?.send(["cycle","mute"])
                 reveal()
             }
             Slider(value:Binding(get:{ player.volume },set:adjustVolume),in:0...150,step:1)
@@ -328,7 +331,8 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black
-            Video(surface:player.surface).allowsHitTesting(false)
+            if let surface = player.surface { Video(surface:surface).allowsHitTesting(false) }
+            if let still = player.still { StillFrame(image:still).allowsHitTesting(false) }
             Color.clear.contentShape(Rectangle())
                 .onTapGesture(count:2) { window?.toggleFullScreen(nil) }
                 .onTapGesture { if volumeOpen { volumeOpen = false } else { player.togglePause() }; reveal() }
@@ -380,6 +384,7 @@ struct PlayerView: View {
                 loadFailed = items.isEmpty
             } catch { if !Task.isCancelled { loadFailed = true } }
         }
+        .onChange(of:sleepOnPause) { player.activity() }
         .onChange(of:player.paused) { reveal() }
         .onChange(of:player.status) { reveal() }
         .onAppear {
@@ -390,5 +395,48 @@ struct PlayerView: View {
             if let keys { NSEvent.removeMonitor(keys); self.keys = nil }
             hide?.cancel()
         }
+    }
+}
+
+private struct StillFrame: NSViewRepresentable {
+    let image: NSImage
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        let layer = CALayer()
+        layer.backgroundColor = NSColor.black.cgColor
+        layer.contentsGravity = .resizeAspect
+        layer.contents = image.cgImage(forProposedRect:nil,context:nil,hints:nil)
+        view.layer = layer
+        view.wantsLayer = true
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+struct SleepView: View {
+    let player: PlayerSession
+    let play, back: () -> Void
+
+    var body: some View {
+        ZStack {
+            if let still = player.still {
+                StillFrame(image:still).allowsHitTesting(false)
+            } else { Color.black }
+            Button(action:play) {
+                VStack(spacing:14) {
+                    Image(systemName:"play.fill").font(.system(size:24))
+                        .frame(width:64,height:64).foregroundStyle(ink).background(amber,in:Circle())
+                    Text(player.movie.playbackTitle).font(.title2.bold()).lineLimit(2)
+                    Text("Resume at " + timecode(player.position)).monospacedDigit()
+                }.padding(22).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:20)).frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
+            }.buttonStyle(.plain).keyboardShortcut(.space,modifiers:[])
+            Button(action:back) {
+                Image(systemName:"chevron.left").font(.title2).frame(width:44,height:44)
+            }.buttonStyle(.plain).accessibilityLabel("Close video").keyboardShortcut(.cancelAction)
+                .padding(.top,24).padding(.leading,12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        }.foregroundStyle(.white)
+        .focusable().focusEffectDisabled()
+        .onKeyPress("k") { play(); return .handled }
+        .onKeyPress("q") { back(); return .handled }
     }
 }

@@ -2,7 +2,7 @@
 
 **Find a movie, pick a stream and press play.** A native player for Apple silicon Macs and Android TV with movie and series catalogs, user-installed stream add-ons and local watch history.
 
-[Download Shelf 0.6.6 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.6/Shelf-0.6.6-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
+[Download Shelf 0.6.7 for Mac · 11.1 MB](https://github.com/arnavpisces/shelf/releases/download/v0.6.7/Shelf-0.6.7-arm64.dmg) · [Android TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Website](https://getshelf-mac.pages.dev/) · [Releases and checksums](https://github.com/arnavpisces/shelf/releases) · [Benchmarks](BENCHMARKS.md)
 
 ## Lawful use only
 
@@ -40,7 +40,7 @@ Catalog and provider requests reveal your IP and the requested title or episode.
 
 Shelf requires an Apple silicon Mac running macOS 15 or later. The **11.1 MB DMG includes the player**. Allow about 32 MB for Shelf plus temporary playback data.
 
-1. Download the DMG and checksum from the [0.6.6 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.6). In the download folder, run `shasum -a 256 -c Shelf-0.6.6-arm64.dmg.sha256`.
+1. Download the DMG and checksum from the [0.6.7 release](https://github.com/arnavpisces/shelf/releases/tag/v0.6.7). In the download folder, run `shasum -a 256 -c Shelf-0.6.7-arm64.dmg.sha256`.
 2. Open the image and drag Shelf into Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks it, check the source and checksum and review [Apple’s instructions](https://support.apple.com/en-us/102445).
 3. Launch Shelf from Applications. Choose **Connect add-on** or browse the catalog first. Upgrading preserves your library and saved add-ons. Shelf 0.6 leaves any previous standalone player installation in place.
 
@@ -58,7 +58,7 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 
 **Privacy.** Catalog and artwork services see requests and your IP address. With peer-to-peer sources, discovery can expose your IP to other devices. Selecting a source can also reveal the file identifier to peers and trackers. Your watch history and saved titles stay on your Mac.
 
-## Watch on Mac in 0.6.6
+## Watch on Mac in 0.6.7
 
 - Choose **Movies** or **TV Shows**. Search by name or IMDb ID with **⌘F**. Adjust Local–Global, change your region or shuffle. Ranking uses ratings, genre variety, daily rotation, Saved and Continue Watching.
 - Open a title for the synopsis, cast, IMDb link, seasons and episodes. Combine quality and size filters. Each size band includes its lower limit. Sources without a size appear under **All sizes** and **Unknown size**. Choose **Smallest first** or **Largest first** to sort known sizes and leave unknown ones at the end. **Fast start** balances reported seeders and file size and puts direct HTTPS options first. The MiB/s number estimates the average speed a release needs. Hover to see the provider’s full text.
@@ -67,6 +67,7 @@ Shelf supports movie and series stream add-ons for IMDb titles. Paste the link i
 - Click the speaker to set playback volume from 0–150%. Click the percentage to reset to 100%. **↑ / ↓** change volume by five points and **M** toggles mute. Boosting above 100% may distort loud audio. Right-click for audio, speed, chapters and other controls.
 - Shelf selects English subtitles by default. Choose another language or **Off** in **Add-ons** or **CC → Auto-load**. Shelf checks the video first. If a track is missing, the OpenSubtitles v3 add-on receives the IMDb ID, episode details when applicable and your IP address. Release matching happens locally. Turn off **Find missing subtitles online** in **Add-ons** to use only local tracks. Availability and timing vary by release.
 - **CC** or **C** opens a panel attached to the bottom bar. Switch tracks, change colour, size or delay, or drop a subtitle file on the video. Click the numeric values to reset them. Manual delay disables auto-sync for that player session until switched back on.
+- After 15 minutes paused without interaction, Shelf can put a seekable video to sleep. It saves your place, releases the decoder and disconnects from peers. Click the paused frame or press **Space** to reopen the same source. Cached data can speed this up. A slow or expired source may take longer or need to be selected again. To keep the player ready indefinitely, right-click the video and turn off **Sleep after 15 minutes paused**.
 - When you go back, Shelf saves your source and position together. Click **Resume** to continue at the saved time. If Shelf can’t find the original source or an older entry only has a time, confirm the suggestion or click **Choose another**. Use **…** to start over, change sources or remove the title.
 
 | Episodes and source selection | Playback and subtitles |

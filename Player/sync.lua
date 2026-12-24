@@ -195,4 +195,7 @@ local function sample()
         report("Checking")
     end
 end
-mp.add_periodic_timer(0.2,sample)
+local timer=mp.add_periodic_timer(0.2,sample)
+mp.observe_property("pause","bool",function(_,paused)
+    if paused then timer:stop() else timer:resume() end
+end)

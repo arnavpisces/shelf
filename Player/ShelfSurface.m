@@ -28,6 +28,42 @@ static id convert(const mpv_node *node) {
     }
 }
 
+// The libmpv reply owns the RGBA pixels. Reduce them before returning the event.
+static NSImage *preview(const mpv_node *result) {
+    if (!result || result->format != MPV_FORMAT_NODE_MAP) return nil;
+    mpv_node_list *map = result->u.list;
+    int64_t w=0, h=0, stride=0;
+    mpv_byte_array *pixels = NULL;
+    for (int i=0; i<map->num; i++) {
+        const char *key = map->keys[i];
+        mpv_node v = map->values[i];
+        if (!strcmp(key,"data") && v.format == MPV_FORMAT_BYTE_ARRAY) pixels = v.u.ba;
+        if (v.format != MPV_FORMAT_INT64) continue;
+        if (!strcmp(key,"w")) w=v.u.int64;
+        if (!strcmp(key,"h")) h=v.u.int64;
+        if (!strcmp(key,"stride")) stride=v.u.int64;
+    }
+    if (!pixels || w<1 || h<1 || w>16384 || h>16384 || stride<w*4 || pixels->size/h<stride) return nil;
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGDataProviderRef data = CGDataProviderCreateWithData(NULL,pixels->data,pixels->size,NULL);
+    CGImageRef full = CGImageCreate(w,h,8,32,stride,rgb,(CGBitmapInfo)kCGImageAlphaNoneSkipLast,data,NULL,true,kCGRenderingIntentDefault);
+    CGFloat scale = MIN(1.,640./MAX(w,h));
+    size_t width = MAX(1,round(w*scale)), height = MAX(1,round(h*scale));
+    CGContextRef ctx = CGBitmapContextCreate(NULL,width,height,8,0,rgb,(CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+    NSImage *image = nil;
+    if (ctx && full) {
+        CGContextDrawImage(ctx,CGRectMake(0,0,width,height),full);
+        CGImageRef reduced = CGBitmapContextCreateImage(ctx);
+        if (reduced) image = [[NSImage alloc] initWithCGImage:reduced size:NSZeroSize];
+        CGImageRelease(reduced);
+    }
+    CGContextRelease(ctx);
+    CGImageRelease(full);
+    CGDataProviderRelease(data);
+    CGColorSpaceRelease(rgb);
+    return image;
+}
+
 @implementation ShelfSurface {
     mpv_handle *_client;
     mpv_render_context *_renderer;
@@ -101,7 +137,7 @@ static void update(void *ptr) {
     [NSOpenGLContext clearCurrentContext];
     if (result < 0) return NO;
     mpv_render_context_set_update_callback(_renderer, update, (__bridge void *)self);
-    for (NSString *name in @[@"time-pos", @"duration", @"pause", @"paused-for-cache",
+    for (NSString *name in @[@"time-pos", @"duration", @"seekable", @"pause", @"paused-for-cache",
             @"track-list", @"sid", @"aid", @"chapter-list", @"demuxer-cache-state", @"sub-delay",
             @"sub-scale", @"sub-color", @"speed", @"volume", @"mute", @"hwdec-current", @"container-fps",
             @"user-data/shelf/sync-status", @"user-data/shelf/auto"]) {
@@ -116,7 +152,11 @@ static void update(void *ptr) {
     const char *argv[13] = {0};
     for (NSUInteger i=0; i<args.count; ++i) argv[i] = args[i].UTF8String;
     uint64_t tag = [args.firstObject isEqual:@"loadfile"] ? 1 : ([args.firstObject isEqual:@"sub-add"] ? 2 : 0);
-    if (mpv_command_async(_client, tag, argv) < 0 && tag == 2 && self.event) self.event(@"caption-failed", @YES);
+    if ([args.firstObject isEqual:@"screenshot-raw"]) tag = 3;
+    if (mpv_command_async(_client, tag, argv) < 0 && self.event) {
+        if (tag == 2) self.event(@"caption-failed", @YES);
+        if (tag == 3) self.event(@"preview", NSNull.null);
+    }
 }
 
 - (BOOL)attachSubtitle:(NSData *)data language:(NSString *)language title:(NSString *)title {
@@ -124,6 +164,7 @@ static void update(void *ptr) {
     NSString *file = [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"srt"];
     NSString *path = [_directory stringByAppendingPathComponent:file];
     if (![data writeToFile:path options:NSDataWritingAtomic error:nil]) return NO;
+    _lastSubtitlePath = path;
     [self send:@[@"sub-add",path,@"select",title,language]];
     return YES;
 }
@@ -145,6 +186,11 @@ static void update(void *ptr) {
                 break;
             }
             case MPV_EVENT_COMMAND_REPLY:
+                if (e->reply_userdata == 3) {
+                    mpv_event_command *reply = e->data;
+                    NSImage *image = e->error >= 0 && reply ? preview(&reply->result) : nil;
+                    self.event(@"preview", image ?: NSNull.null);
+                }
                 if (e->error < 0 && e->reply_userdata == 1) self.event(@"failed", @(e->error));
                 if (e->error < 0 && e->reply_userdata == 2) self.event(@"caption-failed", @(e->error));
                 break;
@@ -170,12 +216,19 @@ static void update(void *ptr) {
     };
     mpv_render_context_update(_renderer);
     mpv_render_frame_info info = {0};
-    if (!_shown) {
+#ifndef SHELF_TEST
+    if (!_shown)
+#endif
+    {
         mpv_render_param query = {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info};
         mpv_render_context_get_info(_renderer, query);
     }
     int result = mpv_render_context_render(_renderer, params);
     [self.openGLContext flushBuffer];
+#ifdef SHELF_TEST
+    if (result >= 0 && (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) && !(info.flags & MPV_RENDER_FRAME_INFO_REDRAW))
+        _frameTime = NSProcessInfo.processInfo.systemUptime;
+#endif
     if (!_shown && result >= 0 && (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) && !(info.flags & MPV_RENDER_FRAME_INFO_REDRAW) && fbo.w && fbo.h) {
         _shown = YES;
         if (self.event) self.event(@"frame", @YES);
@@ -191,6 +244,10 @@ static void update(void *ptr) {
         mpv_render_context_set_update_callback(_renderer, NULL, NULL);
         mpv_render_context_free(_renderer);
         _renderer = NULL;
+        self.hidden = YES;
+        self.layer.contents = nil;
+        [self.openGLContext clearDrawable];
+        [self clearGLContext];
         [NSOpenGLContext clearCurrentContext];
     }
     mpv_handle *client = _client;

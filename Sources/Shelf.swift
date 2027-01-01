@@ -55,6 +55,17 @@ struct Home: View {
     @State private var pages: [Feed:[Movie]] = [:]
     @State private var ranking = Recommendations()
     @State private var fetching = false
+    @State private var grid = DiscoveryGrid()
+    @State private var nearEnd = false
+    private var nextPage: [Feed:Int]? {
+        #if CAPTURE
+        return nil
+        #else
+        guard nearEnd, !saved, search.isEmpty, !fetching, selected == nil, !settings,
+              !grid.items.isEmpty, !grid.offsets.isEmpty, !grid.retry, !grid.sparse else { return nil }
+        return grid.offsets
+        #endif
+    }
     var systemRegion: String { Locale.current.region?.identifier ?? "US" }
     var region: String { overrideRegion.isEmpty ? systemRegion : overrideRegion }
     var regionName: String { Recommendations.name(region) }
@@ -104,21 +115,38 @@ struct Home: View {
         }.font(.system(size:13,weight:.medium)).padding(.horizontal,30).padding(.bottom,16)
     }
     func rerank() {
+        #if !CAPTURE
         ranking = Recommendations(pages:pages,region:region,saved:library.saved,recent:library.recent.map(\.movie),shuffle:shuffle)
+        #endif
+        grid = DiscoveryGrid(day:grid.day,pages:pages,picks:ranking.mix(weight))
+    }
+
+    private func loadMore(_ offsets: [Feed:Int]?) async {
+        guard let offsets else { return }
+        // Let layout settle after an append before starting another request.
+        try? await Task.sleep(for:.milliseconds(90))
+        guard !Task.isCancelled, nextPage == offsets else { return }
+        let batch = await DiscoveryGrid.fetch(kind,offsets:offsets,day:grid.day)
+        guard !Task.isCancelled, nextPage == offsets else { return }
+        grid.append(batch,region:region,weight:weight,saved:library.saved,
+                    recent:library.recent.map(\.movie),shuffle:shuffle)
     }
     func discover() async {
         #if CAPTURE
         ranking.global = sampleTitles
         ranking.local = sampleTitles
+        rerank()
         return
         #else
         pages = [:]
+        grid = DiscoveryGrid()
+        let day = grid.day
         ranking = Recommendations()
         fetching = true
         await withTaskGroup(of:(Feed,[Movie]).self) { tasks in
             for feed in Feed.allCases where feed != .india || region == "IN" {
                 let type = kind
-                tasks.addTask { (feed, (try? await feed.load(type)) ?? []) }
+                tasks.addTask { (feed, (try? await feed.load(type,day:day)) ?? []) }
             }
             for await (feed,items) in tasks {
                 if Task.isCancelled { return }
@@ -237,11 +265,11 @@ struct Home: View {
         }
     }
 
-    func shelf(_ title: String, _ items: [Movie]) -> some View {
+    func shelf(_ title: String, _ items: [Movie], skipFeature: Bool = false) -> some View {
         VStack(alignment:.leading,spacing:16) {
             Text(title).font(.system(size:21,weight:.bold))
             LazyVGrid(columns:[GridItem(.adaptive(minimum:148,maximum:218),spacing:18)],spacing:24) {
-                ForEach(items) { movie in
+                ForEach(items.dropFirst(skipFeature ? 1 : 0)) { movie in
                     Poster(movie:movie) { selected = movie }
                 }
             }
@@ -268,7 +296,7 @@ struct Home: View {
             else { shelf("Results for “\(search)”",results) }
         } else {
             if !library.recent.isEmpty { recentRow }
-            let picks = ranking.mix(weight)
+            let picks = grid.items
             if let feature = picks.first {
                 Feature(movie:feature) { selected = feature }
                 if !fetching && weight < 1 && ranking.local.isEmpty {
@@ -277,8 +305,20 @@ struct Home: View {
                     Text("Global picks are unavailable. Showing local picks.").foregroundStyle(muted)
                 }
                 if picks.count > 1 {
-                    shelf(weight == 0 ? "Local picks · \(regionName)" : weight == 1 ? "Around the world" : "\(section) for you",Array(picks.dropFirst()))
+                    shelf(weight == 0 ? "Local picks · \(regionName)" : weight == 1 ? "Around the world" : "\(section) for you",picks,skipFeature:true)
                 }
+                #if !CAPTURE
+                if !fetching && !grid.offsets.isEmpty {
+                    HStack {
+                        if grid.retry || grid.sparse {
+                            Button(grid.retry ? "Couldn’t load more. Retry" : "Look for more titles") { grid.resume() }
+                                .buttonStyle(Pill())
+                        } else if nextPage != nil {
+                            ProgressView().controlSize(.small).accessibilityLabel("Loading more titles")
+                        }
+                    }.frame(maxWidth:.infinity,minHeight:36)
+                }
+                #endif
             } else if fetching {
                 ProgressView().frame(maxWidth:.infinity,minHeight:325)
             } else {
@@ -314,7 +354,12 @@ struct Home: View {
                     }
                     page
                 }.padding(.horizontal,30).padding(.bottom,30)
-            }.id("\(saved)-\(kind)-\(search)-\(shuffle)")
+            }
+            .onScrollGeometryChange(for:Bool.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY < 760
+            } action: { _, close in nearEnd = close }
+            .task(id:nextPage) { [nextPage] in await loadMore(nextPage) }
+            .id("\(saved)-\(kind)-\(search)-\(region)-\(weight)-\(shuffle)")
         }.frame(minWidth:825,minHeight:620).background(ink.ignoresSafeArea())
     }
 
@@ -352,7 +397,7 @@ struct Home: View {
         .onChange(of:settings) { cancelResume() }
         .onChange(of:selected) { cancelResume() }
         .onDisappear { cancelResume() }
-        .onChange(of:library.saved.map(\.id)) { rerank() }
+        .onChange(of:weight) { rerank() }
         .onChange(of:library.recent.map(\.id)) { rerank() }
         .task(id:"\(refresh):\(kind):\(search)") {
             let q = search

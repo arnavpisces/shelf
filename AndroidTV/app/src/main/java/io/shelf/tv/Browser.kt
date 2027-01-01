@@ -36,7 +36,7 @@ internal class Browser(private val a: MainActivity, private val history: History
     private val surface = 0xff242429.toInt()
     private val accent = 0xff513124.toInt()
     private val tabs = listOf("Movies","TV shows","Search","Saved","Add-ons","Files")
-    private val catalogs = mutableMapOf<Pair<String,String>,List<Film>>()
+    private val catalogs = mutableMapOf<Pair<String,String>,CatalogRows>()
     private var tab = 0
     private var query = ""
     private var selected = 0
@@ -190,20 +190,23 @@ internal class Browser(private val a: MainActivity, private val history: History
         var failed=false
         fun ready() {
             if (--pending!=0) return
-            val lists=kinds.map { catalogs[it to term].orEmpty() }
-            val results=(0 until lists.maxOf { it.size }).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
+            val feed=if(showHistory) catalogs[kinds.single() to term] else null
+            val results=feed?.films ?: run {
+                val lists=kinds.map { catalogs[it to term]?.films.orEmpty() }
+                (0 until lists.maxOf { it.size }).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
+            }
             col.removeView(note)
             if(showHistory && !fixture) {
                 val hadHistory=history.items.isNotEmpty()
                 history.recover(results) { saved.getString("ep-"+it.id,null) }
                 if(!hadHistory && history.items.isNotEmpty()) recentlyWatched(col,nav)
             }
-            grid(col,results,if(failed) "Can’t load the catalog. Check your connection and select the tab to retry." else "No titles found. Try another search.")
+            grid(col,results,if(failed) "Can’t load the catalog. Check your connection and select the tab to retry." else "No titles found. Try another search.", if(fixture) null else feed)
         }
         kinds.forEach { kind ->
             if(catalogs.containsKey(kind to term)) ready()
             else fetch({Catalog.list(kind,term)}) { result ->
-                result.onSuccess { catalogs[kind to term]=it }.onFailure { failed=true }
+                result.onSuccess { catalogs[kind to term]=CatalogRows(it) }.onFailure { failed=true }
                 ready()
             }
         }
@@ -350,7 +353,7 @@ internal class Browser(private val a: MainActivity, private val history: History
         col.addView(button("Search") { go(field.text.toString()) })
         field.requestFocus()
     }
-    private fun grid(col:LinearLayout,films:List<Film>,empty:String) {
+    private fun grid(col:LinearLayout,films:List<Film>,empty:String,feed:CatalogRows?=null) {
         if(films.isEmpty()) { col.addView(text(empty,16,gray,2),lp().apply { topMargin=d(40) });return }
         val compact = (tab==0 || tab==1) && history.items.isNotEmpty()
         val banner=FrameLayout(a).apply { background=box(ink);clipToOutline=true }
@@ -408,9 +411,48 @@ internal class Browser(private val a: MainActivity, private val history: History
         }
         val focus=selected.coerceIn(films.indices)
         col.addView(grid,lp(-1,0,1f))
+        if (feed!=null) paginate(col,grid,feed,if(tab==0) "movie" else "series")
         highlight(focus)
         grid.setSelection(focus)
         if (!compact && active.hasFocus()) grid.requestFocus()
+    }
+
+    private fun paginate(col:LinearLayout, grid:GridView, feed:CatalogRows, kind:String) {
+        var loading=false
+        var failed=false
+        val token=screen
+        val retry=button("Couldn’t load more. Retry") {}
+        retry.visibility=View.GONE
+        col.addView(retry)
+
+        fun more() {
+            if(loading || failed || feed.finished || token!=screen || !alive) return
+            loading=true
+            val skip=feed.offset
+            // fetch discards callbacks for screens that have since been closed.
+            fetch({ Catalog.list(kind,"",skip) }) { result ->
+                loading=false
+                result.onSuccess { page ->
+                    feed.append(page)
+                    if(!feed.finished) (grid.adapter as BaseAdapter).notifyDataSetChanged()
+                }.onFailure {
+                    failed=true
+                    retry.visibility=View.VISIBLE
+                }
+            }
+        }
+        retry.setOnClickListener {
+            grid.requestFocus()
+            retry.visibility=View.GONE
+            failed=false
+            more()
+        }
+        grid.setOnScrollListener(object:AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view:AbsListView,state:Int) {}
+            override fun onScroll(view:AbsListView,first:Int,visible:Int,total:Int) {
+                if(visible>0 && first+visible+12>=total) more()
+            }
+        })
     }
 
     private fun providerPage(col:LinearLayout) {
@@ -718,7 +760,7 @@ internal class Browser(private val a: MainActivity, private val history: History
             result.onSuccess { (f,addon,options) ->
                 val e=f.episodes.first()
                 providers=listOf(addon)
-                catalogs["movie" to ""]=listOf(f)
+                catalogs["movie" to ""]=CatalogRows(CatalogPage(listOf(f)))
                 tab=0
                 fixture=true
                 fixtureApi=api

@@ -1,8 +1,8 @@
 # Shelf for Android TV
 
-[Download Shelf TV 0.2.5 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.5/Shelf-TV-0.2.5-armv7.apk) · [Release, checksums and media sources](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.5)
+[Download Shelf TV 0.2.6 · 7.7 MB APK](https://github.com/arnavpisces/shelf/releases/download/tv-v0.2.6/Shelf-TV-0.2.6-armv7.apk) · [Release, checksums and media sources](https://github.com/arnavpisces/shelf/releases/tag/tv-v0.2.6)
 
-Browse movies and TV shows, search by title or IMDb ID, save favorites and choose a season and episode with the remote. Connect your own stream providers. Shelf plays compatible HTTPS and peer-to-peer sources directly on the TV. No Mac or external player is required.
+Keep pressing Down in Movies or TV shows to load more rows. Shelf keeps your selection in place as new posters appear. You can also search by title or IMDb ID, save favorites and choose a season and episode with the remote. Connect your own stream providers. Shelf plays compatible HTTPS and peer-to-peer sources directly on the TV. No Mac or external player is required.
 
 ![Shelf TV movie catalog on a OnePlus TV](../web/assets/tv.webp)
 
@@ -10,7 +10,7 @@ This preview targets **Android TV 8.0 or later with 32-bit ARM support** (`armea
 
 ## Install from a USB drive
 
-1. Download the APK and its matching `.sha256` file from the release above. Only install a trusted copy. In the download folder run `shasum -a 256 -c Shelf-TV-0.2.5-armv7.apk.sha256` on macOS or `sha256sum -c Shelf-TV-0.2.5-armv7.apk.sha256` on Linux. On Windows compare `Get-FileHash .\\Shelf-TV-0.2.5-armv7.apk` with the checksum. Stop if they differ.
+1. Download the APK and its matching `.sha256` file from the release above. Only install a trusted copy. In the download folder run `shasum -a 256 -c Shelf-TV-0.2.6-armv7.apk.sha256` on macOS or `sha256sum -c Shelf-TV-0.2.6-armv7.apk.sha256` on Linux. On Windows compare `Get-FileHash .\\Shelf-TV-0.2.6-armv7.apk` with the checksum. Stop if they differ.
 2. Copy the APK to a USB drive, plug it into the TV and open it in a trusted file manager that supports APK installation.
 3. If prompted, allow **Install unknown apps** for that file manager alone. Look under **Settings → Apps → Special app access** or **Device Preferences → Security & restrictions → Unknown sources**. Menu names vary. Keep Play Protect enabled. If your device policy or verification requirements block installation, stop.
 4. Choose **Install**, then revoke that file manager’s installation permission. Open **Shelf** from Apps. No storage access is needed to browse the catalog.
@@ -28,7 +28,7 @@ Run these commands from the download folder. Replace SERIAL with the TV identifi
 ```sh
 adb devices -l
 adb -s SERIAL shell getprop ro.product.cpu.abilist
-adb -s SERIAL install -r Shelf-TV-0.2.5-armv7.apk
+adb -s SERIAL install -r Shelf-TV-0.2.6-armv7.apk
 ```
 
 If the TV is unauthorized, approve its prompt and check the list again. After installation disconnect with `adb disconnect IP:CONNECT_PORT` for wireless connections or unplug the cable, then turn debugging off if you enabled it for the install. See [Android’s ADB guide](https://developer.android.com/tools/adb).

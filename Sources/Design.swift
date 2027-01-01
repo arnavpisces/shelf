@@ -21,7 +21,7 @@ struct Art: View {
             image = nil
             let item = await Artwork.shared.image(url,size:size)
             if !Task.isCancelled { image = item }
-        }
+        }.onDisappear { image = nil }
     }
 }
 

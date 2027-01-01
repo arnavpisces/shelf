@@ -41,6 +41,27 @@ internal data class Film(val id: String, val kind: String, val name: String, val
 
     fun video(e: Episode?) = if (e == null) id else "$id:${e.season}:${e.number}"
 }
+internal data class CatalogPage(val films: List<Film>, val rawCount: Int = films.size)
+
+internal class CatalogRows(first: CatalogPage) {
+    val films = mutableListOf<Film>()
+    private val seen = hashSetOf<String>()
+    var offset = 0
+        private set
+    var finished = false
+        private set
+
+    init { append(first) }
+
+    fun append(page: CatalogPage) {
+        val before = films.size
+        // Count the raw feed entries, even if some were filtered or repeated.
+        offset += page.rawCount
+        for (film in page.films) if (seen.add(film.id)) films.add(film)
+        finished = page.rawCount == 0 || films.size == before
+    }
+}
+
 internal data class Option(val provider: String, val title: String, val link: String, val hash: String,
     val index: Int, val seeds: Int, val gb: Double, val quality: String, val providerKey: String = "") {
     val rank get() = (if (link.isNotEmpty()) 1e6 else seeds / sqrt(gb.coerceAtLeast(0.5))) *
@@ -131,10 +152,15 @@ internal object Catalog {
         return Film(key,kind,m.str("name"),m.str("poster"),m.str("background"),facts,m.str("description"),
             m.optJSONArray("cast").strings().take(4).joinToString(", "),episodes)
     }
-    fun list(kind: String, query: String): List<Film> {
-        if (id.matches(query)) return listOf(detail(kind,query))
-        val extra = if (query.isBlank()) "" else "/search=" + Uri.encode(query)
-        return json("$base/catalog/$kind/top$extra.json").optJSONArray("metas").items().mapNotNull { film(it,kind) }
+    fun list(kind: String, query: String, skip: Int = 0): CatalogPage {
+        if (id.matches(query)) return CatalogPage(listOf(detail(kind,query)))
+        val extra = when {
+            query.isNotBlank() -> "/search=" + Uri.encode(query)
+            skip > 0 -> "/skip=$skip"
+            else -> ""
+        }
+        val rows = json("$base/catalog/$kind/top$extra.json").getJSONArray("metas")
+        return CatalogPage(rows.items().mapNotNull { film(it,kind) },rows.length())
     }
     fun detail(kind: String, key: String, catalog: String = base): Film {
         require(id.matches(key))
